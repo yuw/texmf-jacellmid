@@ -1,0 +1,160 @@
+%%
+%% jacellmid-luatex.def --- jacellmidのLuaTeX-ja用の実体
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% jacellmid.styから\input される．単独で読み込まないこと．
+%%
+%% 機構は2段構え．
+%%
+%%   経路A（マクロ層）… 表の中だけyjabaselineshift / yalbaselineshiftを設定し，
+%%     セルの**中身**を δ だけずらす．罫線はbaselineshiftで動かないので，
+%%     表の総高さ・罫線の位置・colortblの塗り範囲・列幅はいっさい変わらない．
+%%   経路B（ノード層）… jacellmid.lua．組み上がった行を捕まえて置き直す．
+%%
+\ProvidesFile{jacellmid-luatex.def}[2026/12/15 v20261215.0 jacellmid backend for LuaTeX-ja]
+
+%% 経路B用のLuaを読む
+\directlua{
+  local f = kpse.find_file("jacellmid.lua", "lua")
+        or kpse.find_file("jacellmid.lua", "tex")
+  if f then dofile(f)
+  else tex.error("jacellmid: jacellmid.luaが見つかりません") end
+}
+
+%% baselineshiftは正が下向き（実測: yjabaselineshift=-2ptでグリフが2pt上がる）．
+%% 和文・欧文の両方を必ず同量ずらす．片方だけだと和欧混植セルで2つが分離する．
+\newcommand*\jacellmid@set[1]{%
+  \ltjsetparameter{yjabaselineshift=#1,yalbaselineshift=#1}%
+}
+
+%% 利用者向け:列指定の >{...}やセル内で使う
+\newcommand*\jacellmidon {\jacellmid@set{\jacellmiddelta}}
+\newcommand*\jacellmidoff{\jacellmid@set{\z@}}
+
+%% 共通部の\jacellmidmeasure から呼ばれる
+\newcommand*\jacellmid@resetshift{\jacellmidoff}
+
+%% 縦組では「中央」は水平方向の話になるので何もしない（スコープ外）．
+%% \ltjgetparameter{direction}は横組で4，縦組で3（実測）．
+\newcommand*\jacellmid@ifyoko[2]{%
+  \ifnum\ltjgetparameter{direction}=4 #1\else #2\fi
+}
+
+%% ------------------------------------------------------------------
+%% 経路A: arrayの公開フック（array.pdfに文書化されている）．
+%% \@classzや\newcolumntype を乗っ取らない．
+%%
+%%   tbl/init      … δ を計算するだけ．\@arstrutboxの設定後・\halign の開始前に，
+%%                   tabular環境のグループ内で実行されるので，
+%%                   ここで計算した\jacellmiddelta が全セルから見える．
+%%   tbl/cell/init … 各セルの先頭で δ を実際に適用する．セルのグループに閉じる．
+%%
+%% **δ の適用をtbl/initでやってはいけない．**
+%% \@arrayはtbl/initのあとに\vcenter@textで表全体を配置するが，
+%% その配置は数式軸を読んでおり，LuaTeX-jaはbaselineshiftに応じて
+%% 数式軸をずらす．結果，表全体が周囲の本文に対して δ だけ動いてしまう．
+%% \arraystretch=3では6.09ptもずれた（test/06-regress.texのGEOM判定で検出）．
+%% フックの引数（行・列・セル型）は使わないので\AddToHook でよい．
+%% ------------------------------------------------------------------
+\jacellmid@AtTableInit{%
+  \jacellmiddelta\z@
+  \ifjacellmid@enabled
+    \jacellmid@ifyoko{\jacellmid@calc \jacellmid@tellsep}{}%
+  \fi
+}
+
+%% 横罫線とのアキの設定をLua側に伝える．
+%%
+%% \jacellmid@enter（環境に入るとき）ではなくここで渡すのは，
+%% halfleadingの計算に\@arstrutboxと\jacellmidbodyが要るからである．
+%% どちらも表の初期化まで確定しない．
+%%
+%% halfleadingのときは行ごとにストラットから計算させる．
+%% 地のフォントのボディーだけを渡せばよく，\arraystretch は
+%% Lua側がその行のストラットから読む．
+%% **\number のあとには必ず区切りを置くこと．**
+%% TeXの数値スキャンは終端の空白を1つ食べるので，\number\jacellmidbody の
+%% 直後に改行を置いても消えてしまい，Luaには
+%%   606110jacellmid.abovesep = 0
+%% という文字列が渡る．「unexpected symbol near '='」で落ちるが，
+%% \directlua のエラーはログの途中に紛れるので気づきにくい．
+%% セミコロンで文を区切っておけば，空白が消えても壊れない．
+\newcommand*\jacellmid@tellsep{%
+  \directlua{
+    jacellmid.sepmode = \number\jacellmid@sepmode;
+    jacellmid.body     = \number\jacellmidbody;
+    jacellmid.abovesep = \number\jacellmidabovesep;
+    jacellmid.belowsep = \number\jacellmidbelowsep;
+    jacellmid.overhang = \number\jacellmidoverhang;
+    jacellmid.inksep   = \ifjacellmid@inksep\number\jacellmidinksep\else -1\fi;
+    jacellmid.baseline = "\ifjacellmid@rowbase row\else cell\fi";
+    jacellmid.delta    = \number\jacellmiddelta;
+  }%
+}
+\jacellmid@AtCellInit{\jacellmidon}
+
+%% ------------------------------------------------------------------
+%% 経路B（背の高い行．ドキュメントの「ノード層」の節）
+%%
+%% 経路Aでは足りない場面が2つある．
+%%   tall    … 行の高さが背の高い内容で決まる場合．セルを組んでいる時点では
+%%             最終的な行の高さが分からない
+%%   percell … セルの中だけフォントサイズを変えた場合．δ は表全体の地の
+%%             フォントで計算されているので，そのセルでは合わない
+%%
+%% どちらも「行のセルが出そろったあと」なら解ける．jacellmid.luaが
+%% hpack_filterで，行が1つのボックスに組まれる直前（groupcode = fin_row）を捕まえる．
+%% tabularでも数式内のarrayでもlongtableでも同じように発火するので，
+%% 表を\hbox に包む必要がない．
+%%
+%% コールバックは常駐させない．対象の環境に入るときだけ登録し，出たら外す．
+%% 入れ子はLua側で数えている．
+%% ------------------------------------------------------------------
+%% 横罫線とのアキ（\jacellmidsetup）が設定されているときは，伸びていない行も
+%% 見に行く必要があるのでallにする．
+\newcommand*\jacellmid@mode{%
+  \ifjacellmid@enabled
+    \ifjacellmid@sep all\else
+    \ifjacellmid@percell all\else\ifjacellmid@tall tall\else off\fi\fi\fi
+  \else off\fi
+}
+
+%% 寸法はspの整数でLua側に渡す（\numberはspの値をそのまま出す）．
+%%
+%% env/<name>/beforeはtbl/initより先に走るので，ここでも溜めた設定を
+%% 評価しておく．そうしないと古い\jacellmid@mode をLuaへ渡してしまう．
+%% \begingroup で囲むのは，このフックが\begin の\begingroup より前に
+%% 走るためである．囲まないと代入が環境の外へ漏れる．
+\newcommand*\jacellmid@enter{%
+  \begingroup
+    \jacellmid@apply
+    \directlua{jacellmid.enter("\jacellmid@mode",
+      \number\jacellmidabovesep, \number\jacellmidbelowsep)}%
+  \endgroup
+}
+\newcommand*\jacellmid@leave{%
+  \directlua{jacellmid.leave()}%
+}
+
+%% envオプションで指定された環境それぞれにフックを付ける．
+%% env/<name>/beforeは\begin の\begingroup より前，
+%% env/<name>/afterは\end の\endgroup より後に走るので，
+%% 環境の中だけコールバックを生かしておける．
+%%
+%% 利用者向け:あとから対象の環境を足す．
+%% 同じ環境に二重にフックが付かないよう，環境ごとに目印のマクロを置いて覚える．
+\newcommand*\jacellmidaddenv[1]{%
+  \@ifundefined{jacellmid@env@#1}{%
+    \expandafter\let\csname jacellmid@env@#1\endcsname\@empty
+    \AddToHook{env/#1/before}[jacellmid]{\jacellmid@enter}%
+    \AddToHook{env/#1/after}[jacellmid]{\jacellmid@leave}%
+  }{}%
+}
+\@for\jacellmid@e:=\jacellmid@envlist\do{%
+  \expandafter\jacellmidaddenv\expandafter{\jacellmid@e}%
+}
+
+\endinput

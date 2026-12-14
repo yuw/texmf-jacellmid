@@ -1,0 +1,53 @@
+% 04-shift.tex --- baselineshiftの挙動（下の #6と #7）を実測する
+%
+% #6 yjabaselineshift / yalbaselineshiftは何に効くか（グリフだけか，ボックスもか）
+% #7 baselineshiftはセルhboxのht/dpに影響するか
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\makeatletter
+\newcommand*\RB[2]{\typeout{[SHIFT] #1 : ht=\the\ht#2 \space dp=\the\dp#2 \space wd=\the\wd#2}}
+
+\begin{document}
+
+\typeout{[SHIFT] ==== default jfm ====}
+\typeout{[SHIFT] jacharrange/jfm = \ltjgetparameter{jacharrange}{1}}
+
+% ---- shiftなし ----
+\setbox\z@\hbox{漢}\RB{漢shift=0}{\z@}
+\setbox\z@\hbox{Mg}\RB{Mg shift=0}{\z@}
+\setbox\z@\hbox{漢Mg}\RB{漢Mg shift=0}{\z@}
+\setbox\tw@\hbox{\rule{1pt}{5pt}}%
+\setbox\z@\hbox{\copy\tw@}\RB{rule box shift=0}{\z@}
+
+% ---- 和文だけ下げる ----
+\begingroup
+\ltjsetparameter{yjabaselineshift=-2pt}
+\setbox\z@\hbox{漢}\RB{漢yja=-2pt}{\z@}
+\setbox\z@\hbox{Mg}\RB{Mg yja=-2pt}{\z@}
+\setbox\z@\hbox{\copy\tw@}\RB{rule box yja=-2pt}{\z@}
+\endgroup
+
+% ---- 両方下げる ----
+\begingroup
+\ltjsetparameter{yjabaselineshift=-2pt,yalbaselineshift=-2pt}
+\setbox\z@\hbox{漢}\RB{漢both=-2pt}{\z@}
+\setbox\z@\hbox{Mg}\RB{Mg both=-2pt}{\z@}
+\setbox\z@\hbox{漢Mg}\RB{漢Mg both=-2pt}{\z@}
+\setbox\z@\hbox{\copy\tw@}\RB{rule box both=-2pt}{\z@}
+\setbox\z@\hbox{\fbox{箱}}\RB{fbox both=-2pt}{\z@}
+\endgroup
+
+% ---- 表の中で全セルに効かせたときのセル寸法 ----
+\directlua{dofile("probe.lua")}
+\setbox\z@\hbox{\begin{tabular}{|c|c|}\hline 和文 & Latin \\\hline\end{tabular}}
+\directlua{probe.dump(0)}
+\begingroup
+\ltjsetparameter{yjabaselineshift=-2pt,yalbaselineshift=-2pt}
+\setbox\z@\hbox{\begin{tabular}{|c|c|}\hline 和文 & Latin \\\hline\end{tabular}}
+\endgroup
+\directlua{probe.dump(0)}
+
+\typeout{[SHIFT] ==== end ====}
+x
+\end{document}

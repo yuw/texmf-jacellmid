@@ -1,0 +1,35 @@
+# 作業用
+doc/backup/
+
+# テストの生成物（ソースの .tex と probe.lua は管理下に置く）
+doc/test/*.pdf
+doc/test/*.struct
+
+# LaTeXの中間ファイル
+# doc/latex/jacellmid/ の説明書のPDFと.dat は除外しない（配布物）
+*.aux
+*.log
+*.toc
+*.out
+*.dvi
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.chk
+jacellmid.build.log
+
+# macOS
+.DS_Store
+
+# 説明書に載せる実測値を作る補助の文書の出力（.datは配布物なので除外しない）
+doc/latex/jacellmid/jacellmid-doc-booktabs.pdf
+
+# 開発メモと，開発に使う道具の設定（公開しない）
+/CLAUDE.md
+/.claude/
+
+# CTANに出すアーカイブ（tools/ctan/mkctan.shで作る）
+/build/
+
+# CTANの申込書の下書き（申し込むときに作る．公開しない）
+/ctan/upload-form.md

@@ -1,0 +1,535 @@
+% !TEX program = lualatex
+%% jacellmid-typography-ja.tex：jacellmidパッケージのタイポグラフィ編
+%% （表の行の中で，何を何に対して置き，何を動かさないか）
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% LuaLaTeXで2回組む．見本の表は実際にjacellmidで組み，寸法は組んだあとで測って出している．
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={jacellmidパッケージの組版},pdfauthor={木枝祐介}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newcommand\TabMix{\begin{tabular}{|c|c|c|}\hline 和文 & 混植gy & English\\\hline\end{tabular}}
+\newcommand\TabInk[1]{\begin{tabular}{|c|}\hline #1\\\hline\end{tabular}}
+\newcommand\TabChars{\begin{tabular}{|c|c|c|c|}\hline 漢 & あ & 一 & 。\\\hline\end{tabular}}
+\newcommand\TabOverMix{%
+  \begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline
+    欧文 & gy(p)\\\hline
+    添え字 & $x_g$\\\hline
+  \end{tabular}}
+\newcommand\TabLarge{%
+  \begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline
+    {\Large 大きい和文} & 和文\\\hline
+  \end{tabular}}
+\newcommand\TabTallA{\begin{tabular}{|c|c|}\hline 見出し & \rule{8mm}{11mm}\\\hline\end{tabular}}
+\newcommand\TabTallB{\begin{tabular}{|c|c|}\hline 見出し & $\displaystyle\sum_{k=1}^{n} k^2$\\\hline\end{tabular}}
+\newcommand\TabPercell{%
+  \begin{tabular}{|c|c|}\hline 和文 & {\footnotesize 小さい和文}\\\hline\end{tabular}}
+\newcommand\TabThree{%
+  \begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline 和文\\\hline\end{tabular}}
+\newcommand\TabDbl{%
+  \begin{tabular}{|l|}\hline 和文\\\hline\hline 和文\\\hline\end{tabular}}
+\newcommand\TabGap{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}
+
+\title{\pkg{jacellmid}パッケージの組版\\[.5\baselineskip]
+  \large 表の行の中の，天地の位置とアキ\\[.3\baselineskip]
+  \normalsize タイポグラフィ編}
+\author{木枝祐介}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+
+この文書では，\pkg{jacellmid}パッケージが組む表を，組版の観点から述べる．
+表の行の中で，何を何に対して置くか，何を動かさないか，同時に満たせないときに何を先に守るかを示す．
+\hologo{TeX}の仕組みには立ち入らない．
+使い方はマニュアル（\texttt{jacellmid-ja.pdf}），仕組みは技術編（\texttt{jacellmid-technical-ja.pdf}），手順とその性質の証明は理論編（\texttt{jacellmid-theory-ja.pdf}）にある．
+
+見本は，A4判，10\,ptの\pkg{jlreq}で組む（行送り\jcmddim{\baselineskip}，全角\jcmddim{\zw}）．
+数値はこの文書を組むたびに測って出している．
+横組だけを扱う（\pkg{jacellmid}は，縦組では何もしない）．
+「日本語組版処理の要件」（W3C，2020年8月11日版．以下，要件）の記述を引くときは，節の番号を添える．
+
+\tableofcontents
+
+\section{この文書の範囲}
+
+\subsection{扱う範囲}
+
+表は，罫線などで区切った小さな領域に，字や数字を配置したものである（要件4.4.1）．
+表の組版には，紙面のどこに表を置くか，列の幅をどう決めるか，罫線をどう引くかといった，表の全体にかかわる判断と，区切られた1つ1つの領域の中に中身をどう置くかという，表の内部の判断とがある．
+
+\pkg{jacellmid}が扱うのは，後者のうち，行送り方向（横組の表では天地の方向）の位置だけである．
+\begin{itemize}
+  \item 行の中で，セルの中身を天地のどこに置くか（\ref{sec:center}節から\ref{sec:tall}節）．
+  \item セルの中身と横罫線との間のアキ（\ref{sec:gap}節）．
+  \item 横罫線を挟んだ行送り（\ref{sec:pitch}節）．
+\end{itemize}
+字詰め方向（左右）の位置，列の幅，罫線の太さや種類，表の字の大きさ，表を紙面のどこに置くかは，扱わない（\ref{sec:out}節）．
+
+\subsection{観点}
+
+この文書では，\pkg{jacellmid}の判断を，次の観点に分けて述べる．
+\begin{itemize}
+  \item 基準：表の行は，何を基準に高さと深さが決まり，和文の字は何を基準にデザインされているか（\ref{sec:basis}節）．
+  \item 中央：何の中央に，何の中央を置くか（\ref{sec:center}節）．
+  \item 不動：そのとき，動かさないものは何か（\ref{sec:fixed}節）．
+  \item 整列：1つの行の中で，セルどうしの何を揃えるか（\ref{sec:mixed}節，\ref{sec:rowbase}節）．
+  \item 大きさ：字の大きさや中身の高さが，行の中で違うとき（\ref{sec:size}節，\ref{sec:tall}節）．
+  \item 余白：中身と罫線の間のアキを，何から測り，どれだけ取るか（\ref{sec:gap}節）．
+  \item 行送り：罫線があっても，行の間隔を一定にする（\ref{sec:pitch}節）．
+\end{itemize}
+
+\subsection{用語}
+
+\begin{jcmcenter}{tab:terms}{用語}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.68\linewidth}}
+\toprule
+  用語 & この文書での意味\\\midrule
+  セル & 表の，罫線などで区切られた1つ1つの領域．要件では「こま」と呼ぶ（要件4.4.1）\\
+  中身 & セルに配置する字，数式，図など．要件の「こま内容」\\
+  行 & 表の横の並び．行送り方向に積む単位\\
+  行の上端，下端 & 行の箱の上の端と下の端．横罫線は，行と行の境に引かれる\\
+  行の中央 & 行の上端と下端の中央\\
+  ボディー & 1つの字が占める，仮想の長方形の領域．全角の和文の字では，全角の正方形．要件の「（文字の）外枠」\\
+  インク境界 & 字の形が実際に表示される領域（要件の用語集）\\
+  ベースライン & 欧文の字の並びの基準の線．和文のボディーの下端は，ベースラインより少し下にある\\
+  支柱 & 行の高さと深さの下限を決める，幅のない罫線．\hologo{LaTeX}の表では，各行に入る\\
+  行送り & 隣り合う行の，基準の点から基準の点までの距離（要件の用語集）．この文書では，隣り合う行のベースラインの間隔で測る\\
+  行間 & 隣り合う行の，ボディーとボディーの間の距離（要件の用語集）．行送りからボディーの大きさを引いた長さ\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{基準：支柱とボディー}
+\label{sec:basis}
+
+\hologo{LaTeX}の表の行には2つの基準がかかわる．
+\begin{itemize}
+  \item 行の高さと深さを決める基準：支柱．
+    支柱は，本文の行送りを，ベースラインの上に7，下に3の割合で分けた高さと深さを持つ（\cs{arraystretch}が1のとき．この文書では，高さ\jcmddim{\ht\strutbox}，深さ\jcmddim{\dp\strutbox}）．
+    ベースラインを基準にした配分である．
+  \item 和文の字の基準：ボディー．
+    和文の字はボディーの中央にデザインされている．
+    ボディーは，ベースラインの上に大きく，下に小さく出る（この文書のフォントでは，上に\jcmddim{\jacellmidbody/2+\jacellmidcenter}，下に\jcmddim{\jacellmidbody/2-\jacellmidcenter}）．
+\end{itemize}
+\jacellmidmeasure
+中身はベースラインの上に置かれ，行の上端と下端は支柱で決まる．
+2つの基準は別々に決められているので，ボディーの中心は，行の中央と一致しない（図\ref{fig:basis}）．
+
+\begin{jcmfigure}{fig:basis}{1つのセル（7倍に拡大．点線はベースライン，破線は行の中央，枠はボディー，太い線はボディーの中央）}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdzoom[7]{bs0}{\jacellmiddisable}{\TabOne}
+\end{jcmfigure}
+
+図\ref{fig:basis}のセルでは，行の中央はベースラインの\jcmdval{bs0}{r[1].center}上，ボディーの中心は\jcmdval{bs0}{r[1].c[1].jac}上にあり，差は\jcmdval{bs0}{r[1].c[1].diff}である．
+この差は，行送り，字の大きさ，フォントによって違う．
+行の高さを変えると（\cs{arraystretch}），符号も変わる（\ref{sec:stretch}節）．
+
+\section{中央：何の中央に，何の中央を置くか}
+\label{sec:center}
+
+\subsection{行の中央に，ボディーの中心を置く}
+
+\pkg{jacellmid}は，和文のボディーの中心を，行の中央に置く．
+行の中央は上の横罫線と下の横罫線の中央でもある．
+置く対象をボディーの中心にするのは，和文の字がボディーの中央にデザインされているからである．
+
+\begin{jcmfigure}{fig:center}{読み込む前と後（\cs{arraystretch}は2．3倍に拡大）}
+\jcmdtwo{読み込まない}{\jcmdzoom[3]{ce0}{\jacellmiddisable\renewcommand\arraystretch{2}}{\TabOne}}
+        {読み込む}{\jcmdzoom[3]{ce1}{\renewcommand\arraystretch{2}}{\TabOne}}
+\end{jcmfigure}
+
+図\ref{fig:center}で，ボディーの中心と行の中央との差は，読み込まないとき\jcmdval{ce0}{r[1].c[1].diff}，読み込んだとき\jcmdval{ce1}{r[1].c[1].diff}である．
+\jcmdexpect{ce1}{r[1].c[1].diff}{0pt}%
+
+\subsection{インク境界ではなく，ボディーで置く}
+
+インク境界の中央を行の中央に置く，という置き方も考えられる．
+インク境界は字によって違う（図\ref{fig:ink}）．
+インク境界の中央で置くと，字によって，ボディーの位置，つまり字の並びの位置が変わる．
+
+\begin{jcmfigure}{fig:ink}{ボディー（実線の枠）とインク境界（点線の枠）．太い線はそれぞれの中央（5倍に拡大）}
+\renewcommand\jcmdzoomwith{body,ink}%
+\jcmdzoom[5]{ik}{\jacellmiddisable}{\TabChars}
+\end{jcmfigure}
+
+\jcmdmeasure{ik1}{\jacellmiddisable}{\TabInk{漢}}\jcmdmeasure{ik2}{\jacellmiddisable}{\TabInk{永}}%
+\jcmdmeasure{ik3}{\jacellmiddisable}{\TabInk{あ}}\jcmdmeasure{ik4}{\jacellmiddisable}{\TabInk{国}}%
+\jcmdmeasure{ik5}{\jacellmiddisable}{\TabInk{ン}}\jcmdmeasure{ik6}{\jacellmiddisable}{\TabInk{一}}%
+\jcmdmeasure{ik7}{\jacellmiddisable}{\TabInk{。}}%
+\begin{jcmcenter}{tab:ink}{インク境界の中央と，ボディーの中心との差（正はインク境界の中央が上．この文書のフォント）}
+\begin{tabular}{crcrcr}
+\toprule
+  字 & 差 & 字 & 差 & 字 & 差\\\midrule
+  漢 & \jcmdval{ik1}{r[1].c[1].jic-r[1].c[1].jac} & あ & \jcmdval{ik3}{r[1].c[1].jic-r[1].c[1].jac} & ン & \jcmdval{ik5}{r[1].c[1].jic-r[1].c[1].jac}\\
+  永 & \jcmdval{ik2}{r[1].c[1].jic-r[1].c[1].jac} & 国 & \jcmdval{ik4}{r[1].c[1].jic-r[1].c[1].jac} & 一 & \jcmdval{ik6}{r[1].c[1].jic-r[1].c[1].jac}\\
+     &  &  &  & 。 & \jcmdval{ik7}{r[1].c[1].jic-r[1].c[1].jac}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+表\ref{tab:ink}の差は，インク境界の中央で置いたときに，その字のボディーが行の中央から外れる量にあたる．
+ボディーの中心で置けば，どの字でも，ボディーは行の同じ位置に来る．
+
+ボディーの中心は，フォントのメトリックの値を決め打ちにせず，基準の字（既定は「漢」）を現在のフォントで組んで測る．
+フォントによって，ボディーの高さと深さの比は違う．
+
+\section{不動：動かさないもの}
+\label{sec:fixed}
+
+ボディーの中心を行の中央に置くために，\pkg{jacellmid}が動かすのは，セルの中身だけである．
+次のものは動かさない．
+\begin{itemize}
+  \item 横罫線と縦罫線の位置．
+  \item 行の高さと深さ．
+    したがって，表の高さと，表がまわりの本文に対して占める位置．
+  \item セルの塗りの範囲．
+  \item 列の幅．
+\end{itemize}
+\jcmdmeasure{fx0}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabMix}%
+\jcmdmeasure{fx1}{\renewcommand\arraystretch{1.5}}{\TabMix}%
+表を組み込んだ紙面は，表の中の字の位置のほかは，読み込む前と変わらない．
+3列の表（\cs{arraystretch}は1.5）で，表の高さは，読み込む前が\jcmdval{fx0}{total}，読み込んだ後が\jcmdval{fx1}{total}，幅はどちらも\jcmdval{fx1}{wd}である．
+\jcmdexpect{fx0}{total}{\dimexpr1.5\baselineskip+2\arrayrulewidth\relax}%
+\jcmdexpect{fx1}{total}{\dimexpr1.5\baselineskip+2\arrayrulewidth\relax}%
+
+行の高さと深さが変わるのは，利用者がセルと横罫線とのアキを設定したとき（\ref{sec:gap}節）と，横罫線の太さの相殺を設定したとき（\ref{sec:pitch}節）である．
+どちらも，設定しなければ働かない．
+
+(u)\pTeX{}では，和文の字のベースラインを動かす手段がないので，中身ではなく，行の上端と下端のほうを動かす（行の高さと深さの和は変えない）．
+中身と行の位置の関係は\hologo{LuaTeX}-jaのときと同じになる．
+表の高さも変わらない．
+
+\section{整列：和文と欧文}
+\label{sec:mixed}
+
+和文と欧文が並ぶ行では，両者はベースラインを共有している．
+\pkg{jacellmid}は和文と欧文を同じ量だけ動かす．
+和文と欧文のベースラインの関係は，セルの中でも，セルとセルの間でも変わらない（図\ref{fig:mixed}）．
+
+\begin{jcmfigure}{fig:mixed}{和文，和欧混植，欧文のセル（\cs{arraystretch}は2．2.6倍に拡大．点線は行のベースライン）}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdzoom[2.6]{mx1}{\renewcommand\arraystretch{2}}{\TabMix}
+\end{jcmfigure}
+
+図\ref{fig:mixed}の3つのセルで，字の並びのベースラインは，行のもとのベースラインから\jcmdval{mx1}{r[1].c[1].base}，\jcmdval{mx1}{r[1].c[2].base}，\jcmdval{mx1}{r[1].c[3].base}の位置にある（負は下）．
+3つとも同じ量である．
+\jcmdexpect{mx1}{r[1].c[1].base-r[1].c[2].base}{0pt}\jcmdexpect{mx1}{r[1].c[1].base-r[1].c[3].base}{0pt}%
+
+欧文だけのセルも和文と同じ量だけ動く．
+欧文のインク境界の中央が行の中央に配置されるわけではない．
+基準は，表の全体を通して，和文のボディーの中心である．
+セルに和文があるかどうかで動かす量を変えると，行の中で，セルごとにベースラインが違ってしまう．
+
+\section{行の高さとの関係}
+\label{sec:stretch}
+
+行の高さを変えると（\cs{arraystretch}，\cs{extrarowheight}），行の中央の位置は変わるが，ボディーの中心の位置は変わらない．
+両者の差は，行の高さによって，大きさも符号も変わる（表\ref{tab:stretch}）．
+
+\jcmdmeasure{s10}{\jacellmiddisable\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{s15}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{s20}{\jacellmiddisable\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{o10}{\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{o15}{\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{o20}{\renewcommand\arraystretch{2.0}}{\TabOne}%
+\begin{jcmcenter}{tab:stretch}{行の高さと，ボディーの中心と行の中央との差（正はボディーの中心が上）}
+\begin{tabular}{rrrr}
+\toprule
+  \cs{arraystretch} & 行の高さと深さの和 & 読み込まない & 読み込む\\\midrule
+  1.0 & \jcmdval{s10}{r[1].tot} & \jcmdval{s10}{r[1].c[1].diff} & \jcmdval{o10}{r[1].c[1].diff}\\
+  1.5 & \jcmdval{s15}{r[1].tot} & \jcmdval{s15}{r[1].c[1].diff} & \jcmdval{o15}{r[1].c[1].diff}\\
+  2.0 & \jcmdval{s20}{r[1].tot} & \jcmdval{s20}{r[1].c[1].diff} & \jcmdval{o20}{r[1].c[1].diff}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+読み込まないとき，この文書の設定では，\cs{arraystretch}が1なら和文は行の中央より上に，1.5や2なら下に寄る．
+\pkg{jacellmid}は，表ごとに，その表の行の高さから動かす量を求めるので，どの高さでも，ボディーの中心は行の中央に配置される．
+
+\section{整列：行のベースライン}
+\label{sec:rowbase}
+
+\ref{sec:mixed}節で述べたとおり，支柱だけで高さの決まる行では，すべてのセルを同じ量だけ動かす．
+行の中で，セルのベースラインは揃っている．
+
+行の高さが中身で決まる行（\ref{sec:tall}節）では，中身を行の中央へ動かそうとすると，セルによって動かせる量が違う．
+セルごとに別の量だけ動かすと，同じ行の中で，セルのベースラインが食い違う．
+\pkg{jacellmid}は，既定では，行のベースラインを揃えるほうを選ぶ．
+\begin{itemize}
+  \item 字を含むセルは，すべて同じ量だけ動かす．
+  \item その量は，どのセルの中身も行からはみ出さない範囲で，和文のボディーの中心が行の中央に最も近くなる量にする．
+  \item 字を含まないセル（図や罫だけのセル）は，ベースラインを持たないので，揃える対象にしない．
+\end{itemize}
+セルごとに別の量だけ動かすと，同じ行の字のベースラインが，セルごとに違う高さになる．
+行の中央に置くことと，行のベースラインを揃えることが両立しないときは，後者を先に守る（\ref{sec:priority}節）．
+
+セルごとに，その中の和文を行の中央に置く置き方も選べる（\opt{baseline=cell}）．
+見出しの列と数値や図の列のように，セルどうしを横に続けて読まない表では，この置き方がある．
+
+\section{大きさ：字の大きさが違うとき}
+\label{sec:size}
+
+動かす量は表の地の字の大きさで決める．
+セルの中だけ字を小さくすると，そのボディーの中心は，地の大きさのボディーの中心より低い位置にある．
+地の大きさで決めた量だけ動かすと，小さい字のボディーの中心は，行の中央から外れる．
+行のベースラインは揃っている（図\ref{fig:size}の左）．
+
+\begin{jcmfigure}{fig:size}{地の大きさの字と，小さい字（\cs{arraystretch}は2．2.4倍に拡大）}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdtwo{既定}{\jcmdzoom[2.4]{sz0}{\renewcommand\arraystretch{2}}{\TabPercell}}
+        {\opt{percell}，\opt{baseline=cell}}{\jcmdzoom[2.4]{sz1}{\jacellmidsetup{percell,baseline=cell}\renewcommand\arraystretch{2}}{\TabPercell}}
+\end{jcmfigure}
+
+図\ref{fig:size}の小さい字のセルで，ボディーの中心と行の中央との差は，既定で\jcmdval{sz0}{r[1].c[2].diff}，\opt{percell}と\opt{baseline=cell}で\jcmdval{sz1}{r[1].c[2].diff}である．
+後者では2つのセルのベースラインが\jcmdval{sz1}{r[1].c[2].base-r[1].c[1].base}だけ食い違う．
+ここでも，行のベースラインを揃えることと，それぞれのボディーの中心を行の中央に置くこととは，両立しない．
+既定は行のベースラインを揃えるほうである．
+
+\section{大きさ：行の高さが中身で決まるとき}
+\label{sec:tall}
+
+図や大きい数式が入ると，行の高さは，支柱ではなくその中身で決まる．
+行の中央は，支柱だけで決まる行の中央とは別の位置になる．
+\pkg{jacellmid}は，行の中身が出そろってから行の中央を求め直し，和文をそこへ置き直す（\hologo{LuaTeX}-jaのみ）．
+
+\begin{jcmfigure}{fig:tall}{図のある行と，数式のある行（2.2倍に拡大．破線は行の中央）}
+\jcmdtwo{図（矩形）のある行}{\jcmdzoom[2.2]{ta1}{}{\TabTallA}}
+        {総和のある行}{\jcmdzoom[2.2]{ta2}{}{\TabTallB}}
+\end{jcmfigure}
+
+図\ref{fig:tall}の左では，見出しのボディーの中心は行の中央にある（差は\jcmdval{ta1}{r[1].c[1].diff}）．
+図のセルは字を含まないので，見出しだけを動かせる．
+右では，数式のセルが行の高さを決めていて，数式を動かす余地がない．
+行のベースラインを揃えるので，見出しも動かさず，見出しは数式のベースラインに揃ったままになる（差は\jcmdval{ta2}{r[1].c[1].diff}）．
+\jcmdexpect{ta1}{r[1].c[1].diff}{0pt}%
+
+中身を動かすときは，行からはみ出さない所までにする．
+行の高さを決めている当の中身は動かない．
+
+\section{余白：中身と横罫線のアキ}
+\label{sec:gap}
+
+\subsection{アキの最小}
+
+セルの中身と罫線との間にはアキを取る．
+要件は，表の例の中で，罫線と中身の行送り方向のアキを，見える罫線との間は二分，見えない罫線との間は四分としており，やむをえないときの最小を四分としている（要件4.4.3）．
+同じ節の，列の幅についての注には，横組の表で項目と罫線とのアキの最小を二分（余裕がないときは四分）とし，0にすることは避ける，とある．
+
+\hologo{LaTeX}の表では，中身と行の端とのアキは，支柱と中身の大きさの差で決まる．
+中身が支柱と同じか，支柱より大きければ，アキは0になる．
+\pkg{jacellmid}では，和文のボディーと行の端とのアキを指定できる（\opt{rulesep}）．
+行はこのアキで決まる高さになる．
+
+\begin{jcmfigure}{fig:gap}{大きい字のある行（\opt{rulesep}に全角の二分を指定）}
+\jcmdtwo{指定なし}{\jcmdsample{gp0}{}{\TabLarge}}
+        {\opt{rulesep=.5}\cs{zw}}{\jcmdsample{gp1}{\jacellmidsetup{rulesep=.5\zw}}{\TabLarge}}
+\end{jcmfigure}
+
+図\ref{fig:gap}の大きい字の行で，ボディーと行の端とのアキは，指定なしで上\jcmdval{gp0}{r[2].ht-r[2].c[1].jbt}，下\jcmdval{gp0}{r[2].dp+r[2].c[1].jbb}，二分（\jcmddim{.5\zw}）を指定して上\jcmdval{gp1}{r[2].ht-r[2].c[1].jbt}，下\jcmdval{gp1}{r[2].dp+r[2].c[1].jbb}である．
+和文だけの行は指定なしで上下に\jcmdval{gp0}{r[1].ht-r[1].c[1].jbt}のアキがある．
+二分はこれより大きいので，和文だけの行も伸びる（行の高さと深さの和は，\jcmdval{gp0}{r[1].tot}から\jcmdval{gp1}{r[1].tot}）．
+\jcmdexpect{gp1}{r[1].tot}{\dimexpr\jacellmidbody+\zw\relax}%
+\jcmdexpect{gp1}{r[1].ht-r[1].c[1].jbt}{.5\zw}%
+
+\subsection{行の高さを一定にする}
+
+表の行は，中身によって高さが違うと，行送りが揃わない．
+\pkg{jacellmid}は，アキを設定した表で，行の高さを，次の考え方で決める．
+\begin{itemize}
+  \item 行の高さは，地の字の和文のボディーと，指定したアキで決める．
+    この高さは行の中身によらない（\kyocho{一定の高さ}）．
+  \item 中身が，和文のボディーの上下に，指定した量（\opt{overhang}）を足した範囲（\kyocho{一定の大きさ}）に収まっている行は，一定の高さのままにする．
+  \item 中身がその範囲を超えた行だけを，中身から指定の距離（\opt{inksep}．指定がなければ\opt{rulesep}と同じ）を取れる大きさまで伸ばす．
+    伸ばす量は必要な分だけにする．
+\end{itemize}
+欧文の「g」や括弧，数式の添え字は，インク境界が和文のボディーの外に出る．
+はみ出してよい量を0のままにすると，これらのある行は，はみ出した分に応じて伸び，和文だけの行と高さが違ってくる．
+はみ出してよい量を指定すると，その量までのはみ出しは，行の高さを変えない．
+
+\jcmdmeasure{mx0}{}{\TabOverMix}\jcmdmeasure{mx1}{\jacellmidsetup{rulesep=halfleading}}{\TabOverMix}%
+\jcmdmeasure{mx2}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw}}{\TabOverMix}%
+\begin{jcmcenter}{tab:mix}{和文の行，欧文「gy(p)」の行，添え字「$x_g$」の行の，高さと深さの和}
+\begin{tabular}{lrrr}
+\toprule
+  行 & 指定なし & 行間の半分 & 行間の半分，はみ出してよい量を全角の0.2倍\\\midrule
+  和文 & \jcmdval{mx0}{r[1].tot} & \jcmdval{mx1}{r[1].tot} & \jcmdval{mx2}{r[1].tot}\\
+  欧文 & \jcmdval{mx0}{r[2].tot} & \jcmdval{mx1}{r[2].tot} & \jcmdval{mx2}{r[2].tot}\\
+  添え字 & \jcmdval{mx0}{r[3].tot} & \jcmdval{mx1}{r[3].tot} & \jcmdval{mx2}{r[3].tot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+\jcmdexpect{mx2}{r[2].tot}{\baselineskip}\jcmdexpect{mx2}{r[3].tot}{\baselineskip}%
+この文書の本文の字では，「(」のインク境界は，和文のボディーの下に\jcmdval{mx1}{r[2].tot-r[1].tot}，添え字の「g」は\jcmdval{mx1}{r[3].tot-r[1].tot}出ている（表\ref{tab:mix}の「行間の半分」の列で，和文の行との差として現れる）．
+
+はみ出してよい量だけを指定したときは，中身がその量を超えた所で，行の高さが，その量の分だけ一度に増える．
+超えた中身から取る距離を，アキからはみ出してよい量を引いた値以下にすれば，行の高さは，中身の大きさに応じて切れ目なく変わる．
+
+\subsection{何から測るか}
+
+アキを測る中身の側の基準は中身の種類によって変える．
+\begin{itemize}
+  \item 和文の字はボディーから測る．
+    インク境界から測ると，インク境界の小さい字（「一」など）だけの行と，インク境界の大きい字のある行とで，行の高さが違ってくる．
+    ボディーから測れば，同じ大きさの和文の行は，同じ高さになる．
+  \item 欧文など，和文でない字は，インク境界から測る．
+    これらの字には和文のボディーにあたるものがない．
+    インク境界が和文のボディーの外に出る字（「g」の下の部分など）は，はみ出してよい量を超えると，その行を伸ばす．
+  \item 数式，図，箱は，その外形から測る．
+    箱の中の支柱の分は除く（\pkg{array}の段落のセルは，箱の中に支柱を持つ）．
+\end{itemize}
+塗りと支柱は測る対象にしない．
+塗りは行の端まで広がっているので，測る対象にすると，塗りのある行が必ず伸びる．
+
+\subsection{行間を基準にする}
+
+アキの値は，寸法で指定するほかに，表の中の行間を基準にして指定できる．
+表の中の行間は，表の中の行送り（支柱の高さと深さの和）から，ボディーの大きさを引いた長さである（この文書の本文では，\jcmddim{\ht\strutbox+\dp\strutbox}から\jcmddim{\jacellmidbody}を引いて\jcmddim{\ht\strutbox+\dp\strutbox-\jacellmidbody}）．
+\begin{itemize}
+  \item 行間の半分（\opt{rulesep=halfleading}）．
+    和文だけの行が，もとから上下に持っているアキに等しい．
+    一定の高さは支柱のままで，中身が一定の大きさを超えた行だけが伸びる．
+  \item 行間（\opt{rulesep=linegap}）．
+    一定の高さが行間の分だけ大きくなり，どの行も伸びる．
+\end{itemize}
+
+\jcmdmeasure{lg0}{}{\TabLarge}\jcmdmeasure{lg1}{\jacellmidsetup{rulesep=halfleading}}{\TabLarge}%
+\jcmdmeasure{lg2}{\jacellmidsetup{rulesep=linegap}}{\TabLarge}%
+\begin{jcmcenter}{tab:leading}{図\ref{fig:gap}の表の，行の高さと深さの和}
+\begin{tabular}{lrrr}
+\toprule
+  行 & 指定なし & 行間の半分 & 行間\\\midrule
+  和文だけの行 & \jcmdval{lg0}{r[1].tot} & \jcmdval{lg1}{r[1].tot} & \jcmdval{lg2}{r[1].tot}\\
+  大きい字のある行 & \jcmdval{lg0}{r[2].tot} & \jcmdval{lg1}{r[2].tot} & \jcmdval{lg2}{r[2].tot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{罫線のどこから測るか}
+
+アキを罫線のどこから測るかには2つの考え方がある．
+罫線の太さの中心までの距離をアキとする方法（JIS X 4051の備考にある方法．この方法では，アキの計算の上で罫線の幅は0になる）と，幅のある罫線の端からアキを取る方法である．
+細い罫線では，どちらの方法でも大きな差はない（以上，要件4.4.3の注）．
+
+\pkg{jacellmid}のアキは行の端から測る．
+横罫線の太さの相殺（\ref{sec:pitch}節）が働いているときは，罫線の中心が行の端にあるので，罫線の太さの中心から測ったことになる．
+相殺を切ると，行の端は罫線の端になる．
+
+\jcmdmeasure{rg1}{\jacellmidsetup{rulesep=linegap}}{\TabGap}%
+\jcmdmeasure{rg2}{\jacellmidsetup{rulesep=linegap,rulecompensate=false}}{\TabGap}%
+%% 題は\small で組まれ，その中では支柱の大きさが違うので，値をここで取っておく
+\edef\jcmlinegap{\the\dimexpr\ht\strutbox+\dp\strutbox-\jacellmidbody\relax}%
+\begin{jcmcenter}{tab:rulegap}{行間（\jcmddim{\jcmlinegap}）を指定したときの，横罫線から和文のボディーまでの距離}
+\begin{tabular}{lrr}
+\toprule
+  測り方 & 相殺あり & 相殺なし\\\midrule
+  罫線の中心から & \jcmdval{rg1}{r[2].c[1].bty-rules[2].mid} & \jcmdval{rg2}{r[2].c[1].bty-rules[2].mid}\\
+  罫線の端から & \jcmdval{rg1}{r[2].c[1].bty-rules[2].bot} & \jcmdval{rg2}{r[2].c[1].bty-rules[2].bot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+この文書の罫線の太さは\jcmddim{\arrayrulewidth}で，2つの測り方の差は，その半分である．
+
+\section{行送り：横罫線と行の間隔}
+\label{sec:pitch}
+
+\subsection{罫線の太さと行送り}
+
+\hologo{LaTeX}の\cs{hline}は，罫線の太さの分だけ，前後の行を離す．
+罫線のない所の行送りと，罫線のある所の行送りが，罫線の太さの分だけ違う．
+表の中の段落（折り返したセルの中の行）の行送りとも違う．
+
+\pkg{jacellmid}では，横罫線が行送り方向に占める長さを0にできる（\opt{rulecompensate}）．
+罫線の中心が，行と行の境に来る．
+罫線の上半分は上の行の領域に，下半分は下の行の領域に重なる．
+行送りは，罫線の有無にかかわらず，同じになる（図\ref{fig:pitch}）．
+
+\begin{jcmfigure}{fig:pitch}{3行の表（3倍に拡大．点線は各行のベースライン）}
+\renewcommand\jcmdzoomwith{base}%
+\jcmdtwo{指定なし}{\jcmdzoom[3]{pt0}{}{\TabThree}}
+        {\opt{rulecompensate}}{\jcmdzoom[3]{pt1}{\jacellmidsetup{rulecompensate}}{\TabThree}}
+\end{jcmfigure}
+
+図\ref{fig:pitch}の表で，行のベースラインの間隔は，指定なしで\jcmdval{pt0}{pitch[1]}，\opt{rulecompensate}で\jcmdval{pt1}{pitch[1]}である．
+表の高さは，指定なしで\jcmdval{pt0}{total}，\opt{rulecompensate}で\jcmdval{pt1}{total}になる．
+後者は本文の行送り\jcmddim{\baselineskip}の3倍である．
+\jcmdexpect{pt1}{pitch[1]}{\baselineskip}\jcmdexpect{pt1}{pitch[2]}{\baselineskip}%
+\jcmdexpect{pt1}{total}{3\baselineskip}%
+
+罫線の相殺が働いていて，どの行も支柱だけで高さが決まる表では，表の高さは，表の中の行送りの倍数になる（表を本文の行の位置に合わせて配置することは，\pkg{jacellmid}は行わない）．
+
+\subsection{二重罫線}
+
+続けて引いた横罫線（二重罫線など）は，ひとまとまりとして扱う．
+まとまりの中の罫線の間隔は変えず，まとまりの全体の中心を，行と行の境に置く．
+行送りは罫線が1本のときと同じになる．
+
+\jcmdmeasure{db0}{}{\TabDbl}\jcmdmeasure{db1}{\jacellmidsetup{rulecompensate}}{\TabDbl}%
+二重罫線を挟んだ2行のベースラインの間隔は，指定なしで\jcmdval{db0}{pitch[1]}，\opt{rulecompensate}で\jcmdval{db1}{pitch[1]}である．
+2本の罫線の中心の間隔は，どちらも\jcmdval{db1}{rules[3].mid-rules[2].mid}である．
+\jcmdexpect{db1}{pitch[1]}{\baselineskip}%
+\jcmdexpect{db0}{rules[3].mid-rules[2].mid}{\dimexpr\doublerulesep+\arrayrulewidth\relax}%
+\jcmdexpect{db1}{rules[3].mid-rules[2].mid}{\dimexpr\doublerulesep+\arrayrulewidth\relax}%
+
+\subsection{罫線の太さ}
+
+罫線の太さは，\pkg{jacellmid}は変えない．
+要件は，JIS X 4051が参考として掲げる値として，表罫0.12\,mm，中細罫0.25\,mm，裏罫0.4\,mmを挙げている（要件4.4.3の注）．
+この文書の罫線の太さは\jcmddim{\arrayrulewidth}で，0.12\,mm（\jcmddim{0.12mm}）である．
+
+\section{優先する順}
+\label{sec:priority}
+
+すべてを同時に満たせないとき，\pkg{jacellmid}は次の順に守る．
+下にあるものほど先に譲る．
+\begin{enumerate}
+  \item 中身を失わず，順序を変えない．
+    罫線，塗り，列の幅を変えない．
+  \item 中身を，行からはみ出させない．
+  \item 指定されたアキを確保する（設定したとき）．
+    このために，行を伸ばす．
+  \item 行のベースラインを揃える（\opt{baseline=row}のとき）．
+  \item 和文のボディーの中心を，行の中央に置く．
+\end{enumerate}
+行の高さと深さは，アキと罫線の相殺を設定しないかぎり，変えない．
+設定したときは，3がこれに優先する．
+アキは利用者が明示して求めたものだからである．
+
+4と5がぶつかるのは，行の高さが字を含む中身で決まる行と，字の大きさの違うセルが並ぶ行である．
+既定は4を先に守る．
+\opt{baseline=cell}では4を外して5を守る．
+
+\section{体裁の判断と設定}
+
+\begin{jcmcenter}{tab:decisions}{体裁の判断と設定}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.28\linewidth}>{\raggedright\arraybackslash}p{.3\linewidth}>{\raggedright\arraybackslash}p{.3\linewidth}}
+\toprule
+  判断 & 既定 & 別の選び方\\\midrule
+  行の中央に置くもの & 和文のボディーの中心（基準の字は「漢」） & 基準の字を変える（\opt{refchar}）\\
+  行の高さが中身で決まる行 & 行の中央に置き直す（\opt{tall=true}） & 置き直さない（\opt{tall=false}）\\
+  置き直すときの行のベースライン & 揃える（\opt{baseline=row}） & セルごとに中央へ（\opt{baseline=cell}）\\
+  セルごとの字の大きさ & 地の大きさで決める & そのセルの大きさで決める（\opt{percell}）\\
+  中身と横罫線のアキ & \hologo{LaTeX}のまま（設定なし） & 寸法，行間の半分，行間（\opt{rulesep}）\\
+  中身が和文のボディーからはみ出してよい量 & 0（はみ出した分だけ行を伸ばす） &量を指定する（\opt{overhang}）\\
+  はみ出してよい量を超えた中身と，横罫線の距離 & アキと同じ & 別の値にする（\opt{inksep}）\\
+  横罫線と行送り & \hologo{LaTeX}のまま（罫線の太さだけ離れる） & 罫線の太さを相殺する（\opt{rulecompensate}）\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{扱わないこと}
+\label{sec:out}
+
+\begin{itemize}
+  \item \kyocho{字詰め方向の位置}．セルの中身の左右の位置（左揃え，中央揃え，右揃え，小数点の位置を揃えること，均等割り）は，列の指定で決める．
+  \item \kyocho{列の幅と，左右のアキ}．列の幅と，中身と縦罫線との間のアキは，変えない．
+  \item \kyocho{罫線}．どこに引くか，太さ，種類は，変えない．
+  \item \kyocho{表の字の大きさと行送り}．表の字の大きさ，表の中の行送り（\cs{arraystretch}）は，文書を作る側が決める．
+    \pkg{jacellmid}は決められた行の中での位置を扱う．
+  \item \kyocho{表の配置}．表を紙面のどこに置くか，表の前後のアキ，表を本文の行の位置に合わせることは，扱わない．
+  \item \kyocho{縦組}．縦組の中の表では何もしない．
+  \item \kyocho{\cs{halign}を使わない表}．\pkg{tabularray}の表は対象でない．
+\end{itemize}
+
+\end{document}

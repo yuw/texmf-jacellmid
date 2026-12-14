@@ -1,0 +1,888 @@
+% !TEX program = lualatex
+%% jacellmid-theory-en.tex: formalization of the jacellmid package (requirements, definitions, propositions, proofs)
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License. The full text is in LICENSE in the repository.
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% Typeset twice with LuaLaTeX. Typeset jacellmid-doc-uptex.tex (upLaTeX) beforehand
+%% (./run.sh doc does all of this). The numbers in the examples are measured from tables actually typeset with jacellmid.
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage[en]{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={Formalization of the jacellmid package},pdfauthor={Yuwsuke Kieda}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newcommand\TabLargeOne{\begin{tabular}{|l|}\hline {\Large 大きい和文}\\\hline\end{tabular}}
+\newcommand\TabBox{\begin{tabular}{|c|c|}\hline 和文 & \rule[-3pt]{2pt}{23pt}\\\hline\end{tabular}}
+\newcommand\TabAl{\begin{tabular}{|c|c|}\hline 和文 & gy\\\hline\end{tabular}}
+\newcommand\TabPar{\begin{tabular}{|c|p{4\zw}|}\hline 和文 & 和文和文和文gy\\\hline\end{tabular}}
+\newcommand\TabSum{\begin{tabular}{|c|c|}\hline 総和 & $\displaystyle\sum_{k=1}^{n} k^2$\\\hline\end{tabular}}
+\newcommand\TabDbl{\begin{tabular}{l}和文\\\hline\hline 和文\end{tabular}}
+\newbox\kanbox \newbox\lkanbox
+\newcommand\mm{\mathrm{m}}
+
+\title{Formalization of the \pkg{jacellmid} package\\[.5\baselineskip]
+  \large Requirements, definitions, propositions and proofs\\[.3\baselineskip]
+  \normalsize Theory}
+\author{Yuwsuke Kieda}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+\setbox\kanbox\hbox{漢}{\Large\global\setbox\lkanbox\hbox{漢}}%
+
+The \pkg{jacellmid} package redetermines, within the rows of a table, the vertical position of the contents of the cells and the clearance between the contents and the horizontal rules.
+This document formalizes those decisions.
+First, the typographic requirements are stated in words (Section~\ref{sec:req}).
+Next, rows, struts and bodies (virtual bodies) are expressed in symbols (Section~\ref{sec:def}), and the shift and its properties are stated for rows whose height is determined by the strut alone (Section~\ref{sec:center}).
+Then the procedure for rows whose height is determined by the contents (Section~\ref{sec:row}) and the procedure for the clearance between the contents and the horizontal rules (Sections~\ref{sec:sep} and~\ref{sec:leading}) are described in line with the implementation (\texttt{process\_row} and \texttt{process\_row\_sep} in \texttt{jacellmid.lua}), and their properties are proved.
+After groups of horizontal rules (Section~\ref{sec:rule}) and integer arithmetic (Section~\ref{sec:int}) are described, what can and cannot be said about each requirement is summarized (Section~\ref{sec:summary}).
+
+The meaning of the requirements and the reasons for choosing them are given in the typography notes (\texttt{jacellmid-typography-en.pdf}).
+Usage is described in the manual (\texttt{jacellmid-en.pdf}), and the implementation in the technical notes (\texttt{jacellmid-technical-en.pdf}).
+
+Lengths are measured upward from the baseline of the row (positions below the baseline are negative).
+Section~\ref{sec:tex} summarizes which \hologo{TeX} concept each symbol corresponds to.
+The propositions have also been checked with the proof assistant Lean~4 (Section~\ref{sec:lean}).
+That the formulas agree with the implementation has been checked by comparison with measurements of typeset tables (Section~\ref{sec:check}).
+The numbers in the examples are measured from tables that are actually typeset each time this document is typeset with \pkg{jlreq} at A4 and 10\,pt.
+
+\tableofcontents
+
+\section{Requirements}
+\label{sec:req}
+
+The following are required of the vertical position within the rows of a table.
+\begin{enumerate}
+  \item[(R1)\hspace{.5\zw}] \kyocho{Invariance}. The positions of the horizontal rules, the height and depth of the rows, the height of the table and the widths of the columns are not changed.
+    However, when (R6) and (R7) are set, the height and depth of the rows and the positions of the horizontal rules change by the corresponding amounts.
+  \item[(R2)\hspace{.5\zw}] \kyocho{Centering}. The center of the body of Japanese text is placed at the center of the row (midway between the top and the bottom of the row).
+  \item[(R3)\hspace{.5\zw}] \kyocho{Japanese and Latin}. Japanese text and Latin text are moved by the same amount.
+  \item[(R4)\hspace{.5\zw}] \kyocho{Containment}. The contents do not go above the top of the row or below the bottom of the row.
+  \item[(R5)\hspace{.5\zw}] \kyocho{Baselines of the row}. Even in a row whose height is determined by the contents, the cells that contain characters are moved by the same amount, and the baselines of the cells remain aligned (when \opt{baseline=row}).
+  \item[(R6)\hspace{.5\zw}] \kyocho{Space}. When set, the row is given a fixed height that does not depend on the contents.
+    Only when the contents exceed a fixed size is the edge of the row on the exceeding side extended to the specified minimum distance from the contents.
+    The amount of extension is only what is needed.
+  \item[(R7)\hspace{.5\zw}] \kyocho{Line pitch}. When set, the length that horizontal rules occupy in the direction of the line pitch (the distance between baselines) is made 0.
+    The spacing of horizontal rules drawn in succession is not changed.
+\end{enumerate}
+The requirements can conflict with one another.
+(R2) and (R4) conflict for contents that determine the height of the row (there is no room to move).
+(R2) and (R5) conflict in a row in which cells that can be moved by different amounts stand side by side.
+Which of them is honored first appears in the order of the steps of the procedure (Procedure~\ref{proc:row}).
+
+\section{Notation and definitions}
+\label{sec:def}
+
+\begin{stmt}[Row]{Definition}\label{def:row}
+A row has a height $h\ge 0$ and a depth $d\ge 0$.
+The top of the row is $h$ above the baseline, and the bottom is $d$ below it.
+The notation
+\[
+  \mm(h,d)=\frac{h-d}{2}
+\]
+denotes the height of the \kyocho{center} of the row.
+The sum $h+d$ of the height and depth of the row is called the size of the row.
+\end{stmt}
+
+\begin{stmt}[Strut]{Definition}\label{def:strut}
+For each table, the height $h_s$ and depth $d_s$ of the strut are determined.
+With $h_0$ and $d_0$ the height and depth of the original strut, $a$ the factor applied to the row height (\cs{arraystretch}) and $e$ the amount added to the row height (\cs{extrarowheight}), the relations
+\[
+  h_s=a\,(h_0+e),\qquad d_s=a\,d_0
+\]
+hold.
+$T_s=h_s+d_s$ is called the line pitch within the table.
+Every row satisfies $h\ge h_s$ and $d\ge d_s$.
+A row with $h=h_s$ and $d=d_s$ is called a \kyocho{row whose height is determined by the strut alone}.
+\end{stmt}
+
+\begin{stmt}[Body]{Definition}\label{def:body}
+For each font, the height $p$ and depth $q$ of the body of a Japanese character one em of the Japanese font wide are determined.
+The height of the \kyocho{center} of the body is $c=\mm(p,q)=(p-q)/2$, and the \kyocho{size} of the body is $B=p+q$.
+The values for the base font of the table are written $p$, $q$, $c$ and $B$, and the values for the font of an individual cell carry a subscript.
+\end{stmt}
+
+\begin{stmt}[Values in the main text of this document]{Example}\label{ex:values}
+In the main text of this document, $h_0={}$\jcmddim{\ht\strutbox}, $d_0={}$\jcmddim{\dp\strutbox}, $p={}$\jcmddim{\ht\kanbox} and $q={}$\jcmddim{\dp\kanbox}.
+In a table with $a=1$ and $e=0$, $T_s={}$\jcmddim{\ht\strutbox+\dp\strutbox}, the center of the row is $\mm(h_s,d_s)={}$\jcmddim{(\ht\strutbox-\dp\strutbox)/2}, the center of the body is $c={}$\jcmddim{(\ht\kanbox-\dp\kanbox)/2}, and the size of the body is $B={}$\jcmddim{\ht\kanbox+\dp\kanbox}.
+In the \cs{Large} font, $p={}$\jcmddim{\ht\lkanbox} and $q={}$\jcmddim{\dp\lkanbox}.
+\end{stmt}
+
+\section{Rows whose height is determined by the strut alone}
+\label{sec:center}
+
+\subsection{The shift}
+
+\begin{stmt}[Shift]{Definition}\label{def:delta}
+The \kyocho{shift} of the table is defined as
+\[
+  \delta=c-\mm(h_s,d_s)=\frac{p-q}{2}-\frac{h_s-d_s}{2}
+\]
+When it is positive, the contents are moved downward.
+\end{stmt}
+
+\begin{stmt}[Vertical centering]{Proposition}\label{prop:center}
+In a row whose height is determined by the strut alone, the contents of the cells are lowered by $\delta$.
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] The center of the body of Japanese text in the base font is placed at the center of the row.
+  \item[(ii)\hspace{.5\zw}] If, after the lowering, the top of the contents is at most $h_s$ and the bottom is at least $-d_s$, the height and depth of the row remain $h_s$ and $d_s$.
+    In particular, for a cell containing only Japanese text in the base font, the condition is $p-\delta\le h_s$ and $q+\delta\le d_s$.
+  \item[(iii)\hspace{.5\zw}] Since Japanese text and Latin text are lowered by the same $\delta$, the differences between the baselines of characters do not change, either within a cell or between cells.
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) The center of the body after the lowering is $c-\delta=\mm(h_s,d_s)$.
+(ii) The height of the row is the maximum of the height of the strut and the tops of the contents of the cells, and likewise for the depth.
+Under the condition, the maximum is the value of the strut.
+(iii) With $y_1$ and $y_2$ the heights of the baselines of two characters, $(y_1-\delta)-(y_2-\delta)=y_1-y_2$.
+\end{shoumei}
+
+\jcmdmeasure{c0}{\jacellmiddisable}{\TabOne}\jcmdmeasure{c1}{}{\TabOne}%
+\begin{stmt}[Shift]{Example}\label{ex:delta}
+With the values of Example~\ref{ex:values}, $\delta={}$\jcmddim{(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}.
+When a table with a cell containing only 和文 (Japanese text) is typeset and measured, the difference between the center of the body and the center of the row is \jcmdval{c0}{r[1].c[1].diff} with \pkg{jacellmid} disabled and \jcmdval{c1}{r[1].c[1].diff} with it enabled.
+The height and depth of the row are \jcmdval{c1}{r[1].ht} and \jcmdval{c1}{r[1].dp} in both cases.
+The conditions of (ii) are $p-\delta={}$\jcmddim{\ht\kanbox-(\ht\kanbox-\dp\kanbox)/2+(\ht\strutbox-\dp\strutbox)/2}${}\le h_s$ and $q+\delta={}$\jcmddim{\dp\kanbox+(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}${}\le d_s$, and they are satisfied.
+\end{stmt}
+\jcmdexpect{c0}{r[1].c[1].diff}{\dimexpr(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2\relax}%
+\jcmdexpect{c1}{r[1].c[1].diff}{0pt}\jcmdexpect{c1}{r[1].ht}{\ht\strutbox}\jcmdexpect{c1}{r[1].dp}{\dp\strutbox}%
+
+\begin{stmt}[When the condition fails]{Remark}\label{rem:outside}
+The condition of Proposition~\ref{prop:center}~(ii) fails when the factor $a$ applied to the row height is small or when the characters in a cell are large.
+In that case, the height or the depth of the row changes by the amount by which the contents are lowered, and the height of the table is not the same with and without \pkg{jacellmid}.
+A row whose height has become larger than the strut is handled by the procedure of Section~\ref{sec:row}.
+\end{stmt}
+
+\subsection{The sign of $\delta$}
+
+\begin{stmt}[Sign of $\delta$]{Corollary}\label{cor:sign}
+Let $H=h_0+e$ and assume $H>d_0$.
+With $\delta$ written as a function of $a$, $\delta(a)=c-a\,(H-d_0)/2$, $\delta$ is strictly decreasing in $a$ and becomes 0 at
+\[
+  a^*=\frac{2c}{H-d_0}
+\]
+If $a<a^*$, then $\delta>0$ (lowering), and if $a>a^*$, then $\delta<0$ (raising).
+\end{stmt}
+\begin{shoumei}
+$\delta(a)$ is a linear function in which the coefficient of $a$ is $-(H-d_0)/2<0$.
+\end{shoumei}
+
+\begin{stmt}[Where the sign changes]{Example}\label{ex:sign}
+With the values of Example~\ref{ex:values} and $e=0$, the formula gives $a^*=2\times$\jcmddim{(\ht\kanbox-\dp\kanbox)/2}$/$\jcmddim{\ht\strutbox-\dp\strutbox}, which is approximately 1.12.
+$a^*$ varies with the line pitch, the font size, the font and $e$.
+\end{stmt}
+
+\subsection{Changing the split of the strut}
+
+On engines that have no means of moving the baseline of Japanese characters ((u)\pTeX{}), the split of the strut into height and depth is changed instead of moving the contents.
+
+\begin{stmt}[Split of the strut]{Proposition}\label{prop:split}
+The height and depth of the strut are changed to
+\[
+  h_s'=\frac{T_s}{2}+c,\qquad d_s'=\frac{T_s}{2}-c
+\]
+Then $h_s'+d_s'=T_s$ and $\mm(h_s',d_s')=c$.
+In a row whose height is determined by the strut alone, the center of the body of Japanese text in the base font is at the center of the row without the contents being moved.
+\end{stmt}
+\begin{shoumei}
+It suffices to compute the sum and the difference.
+\end{shoumei}
+
+\begin{stmt}[Agreement of the two methods]{Proposition}\label{prop:same}
+In a row whose height is determined by the strut alone, the distance from the bottom of the row to the center of the body of Japanese text in the base font is $T_s/2$, both with the method of lowering the contents by $\delta$ and with the method of changing the split of the strut.
+The size of the row is $T_s$ with either method.
+\end{stmt}
+\begin{shoumei}
+With the method of lowering the contents, $(c-\delta)+d_s=\mm(h_s,d_s)+d_s=T_s/2$.
+With the method of changing the split of the strut, $c+d_s'=T_s/2$.
+\end{shoumei}
+
+\begin{stmt}[The strut under (u)\pTeX{}]{Example}\label{ex:split}
+When typeset with \upLaTeX{} under the same class settings as this document, the height and depth of the strut change from \jcmdata{up.strut.ht.orig} and \jcmdata{up.strut.dp.orig} to \jcmdata{up.strut.ht} and \jcmdata{up.strut.dp}.
+The sum remains \jcmdata{up.strut.total}, the center of the row is \jcmdata{up.strut.center}, and the center of the body is \jcmdata{up.center}.
+\end{stmt}
+
+\section{Row processing}
+\label{sec:row}
+
+Rows whose height is determined by the contents, rows in which the font size differs from cell to cell, and the clearance between the contents and the horizontal rules are handled after all the cells of the row are available.
+The procedures of this section and the next section are processing in \hologo{LuaTeX}.
+This section deals with rows for which no clearance is set.
+
+\subsection{Extents of a cell}
+
+\begin{stmt}[Extents of a cell]{Definition}\label{def:cell}
+Let the height of the row be $h$ and its depth $d$.
+For cell $i$ of the row, the following quantities are defined.
+\begin{itemize}
+  \item The \kyocho{measured extent} $[e_i^-,e_i^+]$.
+    These are the bottom and the top of the contents, used for measuring the clearance from the horizontal rules.
+    Japanese characters are measured by the body, non-Japanese characters by the ink bounds (ink bounding box), and boxes by the outer dimensions without struts (Definition~\ref{def:nostrut}).
+    Rules and struts at the top level of the cell are not included.
+  \item The \kyocho{moved extent} $[c_i^-,c_i^+]$.
+    These are the bottom and the top of the objects that are moved (characters and boxes).
+    Characters are measured by the ink bounds, and boxes by the outer dimensions.
+  \item The \kyocho{current center} $\kappa_i$.
+    This is the height of the center of the body of the first Japanese character found in the cell that is on the baseline.
+    If there is no such character, $\kappa_i$ is not defined.
+  \item The \kyocho{line positions of the paragraph} $y_i^+\ge 0$ and $y_i^-\le 0$.
+    When the cell contains a paragraph (a vertical box), these are the heights of the baselines of its topmost line and of its bottommost line.
+    If there is no paragraph, both are 0.
+\end{itemize}
+The set of cells that contain characters is written $G$.
+Since the row is built so as to contain the contents, the inequalities
+\begin{equation}\label{eq:inside}
+  c_i^+\le h,\qquad c_i^-\ge -d,\qquad e_i^+\le h,\qquad e_i^-\ge -d
+\end{equation}
+hold.
+\end{stmt}
+
+\begin{stmt}[Outer dimensions without struts]{Definition}\label{def:nostrut}
+When the height and depth of a box agree with the values that \hologo{TeX} computes from its contents, the box is called a \kyocho{natural box}.
+The \kyocho{outer dimensions without struts} of a box are defined as follows.
+\begin{itemize}
+  \item For a natural horizontal box, they are the extent of the contents excluding rules of width 0 (struts).
+    Characters are measured by the rule for the measured extent in Definition~\ref{def:cell}, inner boxes by their outer dimensions without struts, and rules that have width by their height and depth.
+  \item For a vertical box, for each of the first box and the last box, the difference between the outer dimensions and the outer dimensions without struts is subtracted from the top and from the bottom.
+  \item For a box that is not natural (a box whose height or depth is given explicitly) and for a box that contains drawing commands or coordinate transformation commands, they are the outer dimensions.
+\end{itemize}
+The outer dimensions without struts are contained in the outer dimensions.
+\end{stmt}
+
+After the macro layer has lowered the contents by $\delta$, a cell containing only Japanese text in the base font has $e_i^+=p-\delta$, $e_i^-=-q-\delta$ and $\kappa_i=c-\delta$.
+For a cell in a different font, $p$, $q$ and $c$ are the values of that font.
+A cell that sets a paragraph (a \texttt{p} column and the like) has struts in the first line and in the last line inside the box.
+The outer dimensions of that box include the height and depth of the struts, but the measured extent does not.
+
+\subsection{Procedure}
+
+\begin{stmt}[Clamping the shift]{Definition}
+Let $\mathrm{clamp}(u;\,l,r)=\max(l,\min(u,r))$.
+If $l\le r$, then $l\le\mathrm{clamp}(u;l,r)\le r$, and if $l\le u\le r$, then $\mathrm{clamp}(u;l,r)=u$.
+\end{stmt}
+
+\begin{stmt}[Range of the shift]{Lemma}\label{lem:range}
+Under (\ref{eq:inside}), $-d-c_i^-\le 0\le h-c_i^+$.
+When the contents of cell $i$ are moved upward by $u\in[-d-c_i^-,\,h-c_i^+]$, the contents still fit within the row after the move.
+\end{stmt}
+\begin{shoumei}
+The first half is (\ref{eq:inside}) with the terms transposed.
+For the second half, $c_i^++u\le h$ and $c_i^-+u\ge -d$.
+\end{shoumei}
+
+\begin{stmt}[Rows with no clearance set]{Procedure}\label{proc:row}
+Let $h_0$ and $d_0$ be the height and depth at the point where all the cells of the row are available, and let the target height be $\tau=\mm(h_0,d_0)$.
+\begin{itemize}
+  \item \opt{baseline=row}: with $\kappa$ the $\kappa_i$ of the first cell in $G$ for which $\kappa_i$ is defined, and with
+    \[
+      l=\max_{i\in G}\,(-d_0-c_i^-),\qquad r=\min_{i\in G}\,(h_0-c_i^+),\qquad
+      u=\mathrm{clamp}(\tau-\kappa;\,l,r)
+    \]
+    the contents of all the cells of $G$ are moved upward by $u$.
+    If $\kappa$ is not defined, nothing is moved.
+  \item \opt{baseline=cell}: for each cell $i$ for which $\kappa_i$ is defined, with $u_i=\mathrm{clamp}(\tau-\kappa_i;\,-d_0-c_i^-,\,h_0-c_i^+)$, the contents of that cell are moved upward by $u_i$.
+\end{itemize}
+When \opt{percell} is not set, this procedure is applied only to rows for which $h_0+d_0$ exceeds $T_s$ (tall rows).
+If, in addition, \opt{tall=false} is set, it is applied to no row.
+\end{stmt}
+
+In a row whose height is determined by the strut alone, $\tau=\mm(h_s,d_s)$, which is the same as the target of the macro layer.
+
+\begin{stmt}[Properties of rows with no clearance set]{Proposition}\label{prop:row}
+When Procedure~\ref{proc:row} ends, the following hold.
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] (Containment) The contents of the moved cells fit within the row $(h_0,d_0)$.
+  \item[(ii)\hspace{.5\zw}] (Centering) With \opt{baseline=row}, if $l\le\tau-\kappa\le r$, the center of the body of the Japanese text of the cell that gave $\kappa$ is at the center of the row, $\mm(h_0,d_0)$.
+    With \opt{baseline=cell}, the same holds for each cell $i$ that satisfies $-d_0-c_i^-\le\tau-\kappa_i\le h_0-c_i^+$.
+  \item[(iii)\hspace{.5\zw}] (Baselines of the row) With \opt{baseline=row}, the differences between the baselines of the cells of $G$ are the same as before the procedure.
+  \item[(iv)\hspace{.5\zw}] (Size of the row) The height and depth of the row do not change.
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) By Lemma~\ref{lem:range}.
+With \opt{baseline=row}, $l\le 0\le r$, so $l\le u\le r$, and $-d_0-c_i^-\le u\le h_0-c_i^+$ for every cell of $G$.
+(ii) Under the condition, $u=\tau-\kappa$, so the center after the move is $\kappa+u=\tau$.
+(iii) All the cells of $G$ are moved by the same $u$.
+(iv) The procedure does not change the height and depth of the row.
+\end{shoumei}
+
+\jcmdmeasure{b0}{\jacellmiddisable}{\TabBox}\jcmdmeasure{b1}{}{\TabBox}%
+\jcmdmeasure{su1}{}{\TabSum}%
+\begin{stmt}[Row with a box]{Example}\label{ex:box}
+Consider a row in which a 和文 cell and a cell containing only a box of height 20\,pt and depth 3\,pt stand side by side.
+$h_0={}$\jcmdval{b1}{r[1].ht} and $d_0={}$\jcmdval{b1}{r[1].dp}, and $\tau=\mm(h_0,d_0)={}$\jcmdval{b1}{r[1].center}.
+The box cell contains no characters, so it does not belong to $G$.
+The 和文 cell has $\kappa=c-\delta={}$\jcmddim{(\ht\strutbox-\dp\strutbox)/2}, and $u=\tau-\kappa$ lies in the range $[l,r]$.
+When measured, the difference between the center of the body and the center of the row is \jcmdval{b0}{r[1].c[1].diff} with \pkg{jacellmid} disabled and \jcmdval{b1}{r[1].c[1].diff} with it enabled.
+The height and depth of the row do not change.
+\end{stmt}
+\jcmdexpect{b1}{r[1].c[1].diff}{0pt}\jcmdexpect{b1}{r[1].ht}{20pt}\jcmdexpect{b0}{r[1].ht}{20pt}%
+
+\begin{stmt}[Row that cannot be moved]{Example}\label{ex:sum}
+In a row in which a cell 総和 (summation) and a cell with a summation formula that has limits above and below stand side by side, the formula cell determines the height and depth of the row.
+The formula cell also contains characters and therefore belongs to $G$, and $c_i^+=h_0$ and $c_i^-=-d_0$ give $l=r=0$.
+$u=0$, and no cell moves.
+When measured, the difference between the center of the body of 総和 and the center of the row remains \jcmdval{su1}{r[1].c[1].diff}.
+This is an example in which (R2) and (R5) conflict and (R5) is honored.
+\end{stmt}
+
+\section{Clearance from horizontal rules}
+\label{sec:sep}
+
+\subsection{Quantities to set}
+
+\begin{stmt}[Quantities to set]{Definition}\label{def:sep}
+For the clearance from horizontal rules, the following quantities are set.
+\begin{itemize}
+  \item The \kyocho{clearance} $\alpha\ge 0$ (above) and $\beta\ge 0$ (below).
+    This is the length kept between the body of Japanese text in the base font and the top and the bottom of the row (\opt{rulesep}, \opt{abovesep}, \opt{belowsep}).
+  \item The \kyocho{allowed overhang} $\omega\ge 0$.
+    This is the length by which the contents may extend outside the body of Japanese text in the base font (\opt{overhang}).
+    If it is not set, it is 0.
+  \item The \kyocho{minimum distance} $\gamma^+\ge 0$ (above) and $\gamma^-\ge 0$ (below).
+    This is the length kept between contents that exceed the allowed overhang and the top and the bottom of the row (\opt{inksep}).
+    If it is not set, $\gamma^+=\alpha$ and $\gamma^-=\beta$.
+\end{itemize}
+When any of $\alpha$, $\beta$, $\gamma^+$ and $\gamma^-$ is positive, the clearance is said to be set.
+The \kyocho{line gap} within the table is $\lambda=T_s-B$ (the line pitch within the table minus the size of the body of the base font).
+\end{stmt}
+
+\begin{stmt}[Fixed height and fixed size]{Definition}\label{def:fixed}
+Let the line positions of the paragraphs of the row be $y^+=\max_i y_i^+$ and $y^-=\min_i y_i^-$.
+\begin{itemize}
+  \item The row of \kyocho{fixed height} is the row with height $R^+$ and depth $R^-$.
+    \[
+      R^+=\max\Bigl(h_s,\ y^++h_s-\frac{\lambda}{2}+\alpha\Bigr),\qquad
+      R^-=\max\Bigl(d_s,\ -y^-+d_s-\frac{\lambda}{2}+\beta\Bigr)
+    \]
+    At the baseline of the row, it does not fall below the strut.
+    At a line of a paragraph, it extends to the position at the clearance from the body of the base font on that line.
+  \item The \kyocho{fixed size} is the range $[-Z^-,\,Z^+]$.
+    \[
+      Z^+=y^++h_s-\frac{\lambda}{2}+\omega,\qquad Z^-=-y^-+d_s-\frac{\lambda}{2}+\omega
+    \]
+  \item The \kyocho{margin} taken on a side that fits within the fixed size is $\mu^+=\max\bigl(0,\ \min(R^+-Z^+,\ \gamma^+)\bigr)$ and $\mu^-=\max\bigl(0,\ \min(R^--Z^-,\ \gamma^-)\bigr)$.
+\end{itemize}
+\end{stmt}
+
+\begin{stmt}[Fixed height and fixed size]{Lemma}\label{lem:zone}
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] When $y^+=y^-=0$, $Z^+=\mm(h_s,d_s)+B/2+\omega$ and $Z^-=-\mm(h_s,d_s)+B/2+\omega$.
+    The fixed size is the extent of the body of the base font, with the center of the body placed at the center of the strut, plus $\omega$ above and below, and its size is $B+2\omega$.
+  \item[(ii)\hspace{.5\zw}] $R^+-Z^+=\max(\lambda/2-y^+,\ \alpha)-\omega$ and $R^--Z^-=\max(\lambda/2+y^-,\ \beta)-\omega$.
+    When $y^+=y^-=0$, these become $\max(\lambda/2,\alpha)-\omega$ and $\max(\lambda/2,\beta)-\omega$.
+  \item[(iii)\hspace{.5\zw}] When $y^+=y^-=0$ and $\alpha=\beta$, the size of the row of fixed height is $R^++R^-=\max(T_s,\ B+2\alpha)$.
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) $h_s-\lambda/2=(h_s-d_s)/2+B/2$ and $d_s-\lambda/2=-(h_s-d_s)/2+B/2$.
+(ii) $h_s-(y^++h_s-\lambda/2)=\lambda/2-y^+$.
+The lower side is similar.
+(iii) $R^+=h_s+\max(0,\alpha-\lambda/2)$ and $R^-=d_s+\max(0,\alpha-\lambda/2)$, and the sum is $T_s+2\max(0,\alpha-\lambda/2)=\max(T_s,\ T_s+2\alpha-\lambda)$.
+$T_s-\lambda=B$.
+\end{shoumei}
+
+\subsection{Procedure}
+
+\begin{stmt}[Rows with clearance set]{Procedure}\label{proc:sep}
+Let $h_0$ and $d_0$ be the height and depth at the point where all the cells of the row are available.
+\begin{enumerate}
+  \item[1.\hspace{.5\zw}] The movable groups are determined.
+    With \opt{baseline=row}, if $G$ contains a cell for which $\kappa_i$ is defined, the whole of $G$ is one group, and the first $\kappa_i$ is $\kappa_g$.
+    With \opt{baseline=cell}, each cell for which $\kappa_i$ is defined is one group.
+    For a group $g$, its extent is $E_g^+=\max_{i\in g}e_i^+$, $E_g^-=\min_{i\in g}e_i^-$, and its line positions of the paragraphs are $y_g^+=\max_{i\in g}y_i^+$, $y_g^-=\min_{i\in g}y_i^-$.
+    A cell that belongs to no group is called an unmoved cell.
+  \item[2.\hspace{.5\zw}] The height and depth of the row are determined from the unmoved cells.
+    \[
+      H=\max\Bigl(h_0,\ R^+,\ \max_{i:\,e_i^+>Z^+}(e_i^++\gamma^+)\Bigr),\qquad
+      D=\max\Bigl(d_0,\ R^-,\ \max_{i:\,-e_i^->Z^-}(-e_i^-+\gamma^-)\Bigr)
+    \]
+    Here $i$ ranges over the unmoved cells.
+  \item[3.\hspace{.5\zw}] A group $g$ is said to \kyocho{exceed the fixed size} when $E_g^+-\kappa_g>Z^+-\mm(h_s,d_s)$ or $\kappa_g-E_g^->Z^-+\mm(h_s,d_s)$.
+    The margins taken above and below the group are
+    \[
+      (m_g^+,\,m_g^-)=\begin{cases}(\gamma^+,\,\gamma^-) & (\text{when }g\text{ exceeds the fixed size})\\
+        (\mu^+,\,\mu^-) & (\text{otherwise})\end{cases}
+    \]
+    With the shortfall
+    \[
+      \varepsilon=\max\Bigl(0,\ \max_g\,\bigl(E_g^+-E_g^-+m_g^++m_g^--(H+D)\bigr)\Bigr)
+    \]
+    the row is set to $(h_*,d_*)=(H+\varepsilon/2,\ D+\varepsilon/2)$.
+  \item[4.\hspace{.5\zw}] With the target height $\tau=\mm(h_*,d_*)$ and, for each group $g$,
+    \[
+      u_g=\mathrm{clamp}\Bigl(\tau-\frac{y_g^++y_g^-}{2}-\kappa_g;\ \ -d_*+m_g^--E_g^-,\ \ h_*-m_g^+-E_g^+\Bigr)
+    \]
+    the contents of all the cells of the group are moved upward by $u_g$.
+\end{enumerate}
+\end{stmt}
+
+The condition in step 3 is whether the top or the bottom of the group exceeds the fixed size when the reference Japanese text of the group is placed at the center of the strut.
+For a group that exceeds it, the minimum distance is also taken on the side that does not exceed it.
+If it is taken only on the exceeding side, the margins above and below differ.
+In a row in which cells of different font sizes stand side by side, when the reference Japanese text is not the large text, the position at which the group can be placed is determined uniquely, and the clearances above and below the body of the large text take different values.
+The term $(y_g^++y_g^-)/2$ is subtracted in step 4 so that, when the group contains a paragraph, the midpoint between the topmost line and the bottommost line, not the line that contains the reference Japanese text, is moved toward the center of the row.
+
+\begin{stmt}[Properties of rows with clearance set]{Proposition}\label{prop:sep}
+When Procedure~\ref{proc:sep} ends, the following hold.
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] (Fixed height) $h_*\ge R^+$ and $d_*\ge R^-$.
+    Assume $h_0\le R^+$, $d_0\le R^-$, $Z^+\le R^+$ and $Z^-\le R^-$.
+    If the measured extents of the unmoved cells fit within the fixed size ($e_i^+\le Z^+$, $-e_i^-\le Z^-$) and no group exceeds the fixed size, then $(h_*,d_*)=(R^+,R^-)$.
+  \item[(ii)\hspace{.5\zw}] (Only what is needed) $H$ is the smallest height that is at least $h_0$, at least $R^+$, and at least $\gamma^+$ away from the unmoved cells that exceed the fixed size upward.
+    The same holds for $D$.
+    The size of a row $(H',D')$ whose height is at least $H$, whose depth is at least $D$, and in which every group fits with its margins ($E_g^+-E_g^-+m_g^++m_g^-\le H'+D'$) is at least $h_*+d_*$.
+  \item[(iii)\hspace{.5\zw}] (Minimum distance) An unmoved cell that exceeds the fixed size upward satisfies $h_*-e_i^+\ge\gamma^+$.
+    The lower side is similar.
+    A group after the move satisfies $h_*-(E_g^++u_g)\ge m_g^+$ and $d_*+(E_g^-+u_g)\ge m_g^-$.
+  \item[(iv)\hspace{.5\zw}] (Containment) The measured extent of every cell fits within the row $(h_*,d_*)$.
+  \item[(v)\hspace{.5\zw}] (Centering) If the group $g$ contains no paragraph ($y_g^+=y_g^-=0$) and $\tau-\kappa_g$ lies in the range of step 4, the center of the body of the Japanese text of the cell that gave $\kappa_g$ is at the center of the row, $\mm(h_*,d_*)$.
+  \item[(vi)\hspace{.5\zw}] (Baselines of the row) With \opt{baseline=row}, the differences between the baselines of the cells of $G$ are the same as before the procedure.
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) The first half follows from $H\ge R^+$, $D\ge R^-$ and $\varepsilon\ge 0$.
+In the second half, the maxima in step 2 contain no term with $\gamma^\pm$, and $H=R^+$, $D=R^-$.
+In step 3, every group has $m_g^\pm=\mu^\pm$, and adding the two inequalities gives $E_g^+-E_g^-\le Z^++Z^-$.
+Since $R^\pm-Z^\pm\ge 0$, $\mu^\pm\le R^\pm-Z^\pm$, and $E_g^+-E_g^-+\mu^++\mu^-\le R^++R^-$, that is, $\varepsilon=0$.
+(ii) $H$ is the maximum of the lower bounds that appear in the conditions.
+For the second half, $H'+D'\ge H+D$ and the fact that $H'+D'$ is at least $E_g^+-E_g^-+m_g^++m_g^-$ for every group give $H'+D'\ge H+D+\varepsilon$.
+(iii) The first half is $h_*\ge H\ge e_i^++\gamma^+$.
+For the second half, the choice of $\varepsilon$ gives $E_g^+-E_g^-+m_g^++m_g^-\le h_*+d_*$, so the range in step 4 is not empty and $u_g$ lies in it.
+Transposing the terms gives the two inequalities.
+(iv) For the unmoved cells, by (\ref{eq:inside}) and $h_*\ge h_0$, $d_*\ge d_0$.
+For the groups, by (iii) and $m_g^\pm\ge 0$.
+(v) Under the condition, $u_g=\tau-\kappa_g$.
+(vi) The whole of $G$ is one group and moves by the same $u_g$.
+\end{shoumei}
+
+\begin{stmt}[Clearance of the group that extended the row]{Proposition}\label{prop:gap}
+Assume $\varepsilon>0$ in step 3, and let $g$ be the group that attains the maximum.
+After step 4, the clearance between this group and the top of the row equals $m_g^+$, and the clearance between it and the bottom equals $m_g^-$.
+\end{stmt}
+\begin{shoumei}
+Since $E_g^+-E_g^-+m_g^++m_g^-=h_*+d_*$, the lower end and the upper end of the range in step 4 coincide.
+$u_g$ is that value, and $h_*-(E_g^++u_g)=m_g^+$, $d_*+(E_g^-+u_g)=m_g^-$.
+\end{shoumei}
+
+\begin{stmt}[Rows whose height is determined by a paragraph alone]{Proposition}\label{prop:par}
+In a row whose height is determined by a paragraph in a \texttt{p} column, assume that the row is $(h_*,d_*)=(h_s,\ d_s-y^-)$ and that the reference Japanese text of the group is at the center of the strut ($\kappa_g=\mm(h_s,d_s)$).
+If $y_g^+=0$ and $y_g^-=y^-$, then $\tau-(y_g^++y_g^-)/2-\kappa_g$ in step 4 is 0.
+The group does not move, whatever the allowed overhang is.
+\end{stmt}
+\begin{shoumei}
+$\mm(h_s,\ d_s-y^-)=\mm(h_s,d_s)+y^-/2$.
+\end{shoumei}
+
+\begin{stmt}[Jump]{Remark}\label{rem:jump}
+If $\gamma^+\le R^+-Z^+$, contents that fit within the fixed size ($e\le Z^+$) are at least $\gamma^+$ away from the top of the fixed height.
+In this case, the height of the row changes continuously with the top of the contents.
+If $\gamma^+>R^+-Z^+$, the height of the row increases discontinuously by $\gamma^+-(R^+-Z^+)$ at the point where the top of the contents exceeds $Z^+$.
+By Lemma~\ref{lem:zone}~(ii), when $\omega=0$ and \opt{inksep} is not set, $\gamma^+=\alpha\le R^+-Z^+$, and the change is continuous.
+When $\omega>0$ and \opt{inksep} is not set, the height increases discontinuously by $\omega$ if $\alpha\ge\lambda/2$.
+To make the change continuous in a row without paragraphs, $\gamma^+=\max(\alpha,\lambda/2)-\omega$ is set.
+\end{stmt}
+
+\subsection{Examples}
+
+\jcmdmeasure{g0}{\jacellmidsetup{tall=false}}{\TabLargeOne}%
+\jcmdmeasure{g1}{\jacellmidsetup{rulesep=halfleading}}{\TabLargeOne}%
+\begin{stmt}[Row with large text]{Example}\label{ex:gap}
+Consider a row with one cell containing only Japanese text in \cs{Large}.
+The row at the point where all its cells are available (measured with \opt{tall=false}) has $h_0={}$\jcmdval{g0}{r[1].ht} and $d_0={}$\jcmdval{g0}{r[1].dp}.
+With the clearance set to half the line gap, $\alpha=\beta={}$\jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}, $R^+=h_s$ and $R^-=d_s$, and the fixed size is $B={}$\jcmddim{\jacellmidbody}.
+The cell is one group, its size is $B_{\text{\cs{Large}}}={}$\jcmddim{\ht\lkanbox+\dp\lkanbox}, and it exceeds the fixed size both above and below, so $m_g^\pm=\gamma^\pm=\alpha$.
+The shortfall is $\varepsilon=B_{\text{\cs{Large}}}+2\alpha-(h_0+d_0)={}$\jcmdval{g1}{r[1].tot-D('g0').r[1].tot}, and the size of the row changes from \jcmdval{g0}{r[1].tot} to \jcmdval{g1}{r[1].tot}.
+The measured clearance is \jcmdval{g1}{r[1].ht-r[1].c[1].jbt} above and \jcmdval{g1}{r[1].dp+r[1].c[1].jbb} below, which equals $\alpha$ as stated in Proposition~\ref{prop:gap}.
+\end{stmt}
+%% Compare the formulas of the propositions with the measurements (with a tolerance, because values are truncated to sp)
+\jcmdexpect[400]{g1}{r[1].tot}{\dimexpr\ht\lkanbox+\dp\lkanbox+\ht\strutbox+\dp\strutbox-\jacellmidbody\relax}%
+\jcmdexpect[400]{g1}{r[1].ht-r[1].c[1].jbt}{\dimexpr(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{g1}{r[1].dp+r[1].c[1].jbb}{\dimexpr(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+
+\jcmdmeasure{a0}{}{\TabAl}%
+\jcmdmeasure{a1}{\jacellmidsetup{rulesep=halfleading}}{\TabAl}%
+\jcmdmeasure{a2}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{\TabAl}%
+\jcmdmeasure{a3}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{\TabAl}%
+\begin{stmt}[Row with characters that extend below]{Example}\label{ex:al}
+Consider a row in which a 和文 cell and a ``gy'' cell stand side by side.
+The bottom of the ink bounds of ``gy'' is below the bottom of the body.
+With no clearance set, the row has height \jcmdval{a0}{r[1].ht} and depth \jcmdval{a0}{r[1].dp}.
+\begin{itemize}
+  \item When $\alpha=\beta=\lambda/2$ and $\omega=0$.
+    The group exceeds the fixed size downward.
+    $m_g^\pm=\gamma^\pm=\lambda/2$, and the row comes to have height \jcmdval{a1}{r[1].ht} and depth \jcmdval{a1}{r[1].dp}.
+    The size increases by \jcmdval{a1}{r[1].tot-D('a0').r[1].tot} (in step 3, half is added above and half below).
+  \item When, in addition, $\omega=2\,\mathrm{pt}$.
+    The group fits within the fixed size, and the row remains at height \jcmdval{a2}{r[1].ht} and depth \jcmdval{a2}{r[1].dp} (Proposition~\ref{prop:sep}~(i)).
+  \item When $\omega=0$ and $\gamma^\pm=1\,\mathrm{pt}$.
+    The group exceeds the fixed size downward, but the point 1\,pt below the bottom of ``gy'' is inside the row of fixed height, and the row remains at height \jcmdval{a3}{r[1].ht} and depth \jcmdval{a3}{r[1].dp}.
+\end{itemize}
+\end{stmt}
+\jcmdexpect{a2}{r[1].ht}{\ht\strutbox}\jcmdexpect{a2}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{a3}{r[1].ht}{\ht\strutbox}\jcmdexpect{a3}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{a0}{r[1].tot}{\dimexpr\ht\strutbox+\dp\strutbox\relax}%
+
+\jcmdmeasure{f1}{\jacellmidsetup{rulesep=halfleading}}{\TabBox}%
+\jcmdmeasure{f2}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{\TabBox}%
+\jcmdmeasure{f3}{\jacellmidsetup{rulesep=linegap,inksep=1pt}}{\TabBox}%
+\begin{stmt}[Row with a box]{Example}\label{ex:fig}
+In the row of Example~\ref{ex:box} (the box has height 20\,pt and depth 3\,pt), the clearance is set.
+The box cell is an unmoved cell.
+\begin{itemize}
+  \item When $\alpha=\beta=\lambda/2$.
+    The box exceeds the fixed size both above and below, so $H=20\,\mathrm{pt}+\gamma^+$ and $D=3\,\mathrm{pt}+\gamma^-$, and the row comes to have height \jcmdval{f1}{r[1].ht} and depth \jcmdval{f1}{r[1].dp}.
+  \item When, in addition, $\gamma^\pm=1\,\mathrm{pt}$.
+    The point 1\,pt below the bottom of the box is inside the row of fixed height, and the row comes to have height \jcmdval{f2}{r[1].ht} and depth \jcmdval{f2}{r[1].dp}.
+    The depth remains $d_s$.
+  \item When $\alpha=\beta=\lambda$ and $\gamma^\pm=1\,\mathrm{pt}$.
+    $R^-=d_s+\lambda/2$, and the row comes to have height \jcmdval{f3}{r[1].ht} and depth \jcmdval{f3}{r[1].dp}.
+\end{itemize}
+In every case, the center of the body of 和文 is at the center of the row (the differences are \jcmdval{f1}{r[1].c[1].diff}, \jcmdval{f2}{r[1].c[1].diff} and \jcmdval{f3}{r[1].c[1].diff}).
+\end{stmt}
+\jcmdexpect[400]{f1}{r[1].ht}{\dimexpr20pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{f1}{r[1].dp}{\dimexpr3pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect{f2}{r[1].ht}{21pt}\jcmdexpect{f2}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{f3}{r[1].ht}{21pt}%
+\jcmdexpect[400]{f3}{r[1].dp}{\dimexpr\dp\strutbox+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{f1}{r[1].c[1].diff}{0pt}\jcmdexpect[400]{f3}{r[1].c[1].diff}{0pt}%
+
+\jcmdmeasure{p0}{}{\TabPar}%
+\jcmdmeasure{p1}{\jacellmidsetup{rulesep=halfleading}}{\TabPar}%
+\jcmdmeasure{p2}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{\TabPar}%
+\begin{stmt}[Row with a paragraph]{Example}\label{ex:par}
+Consider a row in which a 和文 cell and a cell with a two-line paragraph (a \texttt{p} column; the last line contains ``gy'') stand side by side.
+The second line of the paragraph is \jcmddim{\baselineskip} below the first line, and $y^-=-{}$\jcmddim{\baselineskip}.
+With no clearance set, the row has height \jcmdval{p0}{r[1].ht} and depth \jcmdval{p0}{r[1].dp}.
+With $\alpha=\beta=\lambda/2$, $R^-=-y^-+d_s$, and the row of fixed height is the same as this row.
+When $\omega=0$, the ``gy'' in the last line of the paragraph exceeds the fixed size downward, and the row comes to have depth \jcmdval{p1}{r[1].dp}.
+With $\omega=2\,\mathrm{pt}$, the row remains at height \jcmdval{p2}{r[1].ht} and depth \jcmdval{p2}{r[1].dp}, and the baseline of 和文 is also at the same position as with no clearance set (Proposition~\ref{prop:par}).
+\end{stmt}
+\jcmdexpect{p2}{r[1].ht}{\ht\strutbox}\jcmdexpect{p2}{r[1].dp}{\dimexpr\dp\strutbox+\baselineskip\relax}%
+\jcmdexpect{p0}{r[1].dp}{\dimexpr\dp\strutbox+\baselineskip\relax}%
+\jcmdexpect{p2}{r[1].c[1].base-D('p0').r[1].c[1].base}{0pt}%
+
+\section{Clearance based on the line gap}
+\label{sec:leading}
+
+\begin{stmt}[Values based on the line gap]{Definition}\label{def:leading}
+For \opt{rulesep}, the value \opt{halfleading} is $\alpha=\beta=\lambda/2$, and the value \opt{linegap} is $\alpha=\beta=\lambda$.
+\end{stmt}
+
+\begin{stmt}[Half the line gap]{Proposition}\label{prop:half}
+With $\alpha=\beta=\lambda/2$, $R^+=y^++h_s$ and $R^-=-y^-+d_s$.
+In a row without paragraphs, the row of fixed height is the same as a row whose height is determined by the strut alone.
+In that case, the clearances between the body of Japanese text in the base font and the top and the bottom of the row are both $\lambda/2$.
+\end{stmt}
+\begin{shoumei}
+Since $y^+\ge 0$, $R^+=\max(h_s,\ y^++h_s)=y^++h_s$.
+The lower side is similar.
+The top of the row is $T_s/2$ above the center of the row, the top of the body is $B/2$ above the center of the body, and the center of the body is at the center of the row, so the clearance is $T_s/2-B/2=\lambda/2$.
+The same holds below.
+\end{shoumei}
+
+\begin{stmt}[Line gap]{Proposition}\label{prop:linegap}
+With $\alpha=\beta=\lambda$, in a row without paragraphs, the size of the row of fixed height is $T_s+\lambda=2T_s-B$.
+This value does not depend on the contents of the row.
+\end{stmt}
+\begin{shoumei}
+$R^++R^-=T_s+2\,(\lambda-\lambda/2)$.
+\end{shoumei}
+
+\jcmdmeasure{l0}{}{\TabOne}\jcmdmeasure{l1}{\jacellmidsetup{rulesep=halfleading}}{\TabOne}%
+\jcmdmeasure{l2}{\jacellmidsetup{rulesep=linegap}}{\TabOne}%
+\jcmdmeasure{l3}{\jacellmidsetup{rulesep=linegap}}{\begin{tabular}{|c|}\hline 123\\\hline\end{tabular}}%
+\begin{stmt}[Size of rows based on the line gap]{Example}\label{ex:leading}
+With the values of Example~\ref{ex:values}, $\lambda={}$\jcmddim{\ht\strutbox+\dp\strutbox-\jacellmidbody}.
+The measured size of the row with a cell containing only 和文 is \jcmdval{l0}{r[1].tot} with no setting, \jcmdval{l1}{r[1].tot} with \opt{halfleading} and \jcmdval{l2}{r[1].tot} with \opt{linegap}.
+The row with a cell containing only ``123'' is also \jcmdval{l3}{r[1].tot} with \opt{linegap}.
+\end{stmt}
+\jcmdexpect{l1}{r[1].tot}{\dimexpr\ht\strutbox+\dp\strutbox\relax}%
+\jcmdexpect{l2}{r[1].tot}{\dimexpr2\ht\strutbox+2\dp\strutbox-\jacellmidbody\relax}%
+\jcmdexpect{l3}{r[1].tot}{\dimexpr2\ht\strutbox+2\dp\strutbox-\jacellmidbody\relax}%
+
+\begin{stmt}[Enlarging the strut]{Corollary}\label{cor:ptex}
+On engines that cannot examine the contents of each row ((u)\pTeX{}), the sum of the height and depth of the strut is set to $T_s'=\max\bigl(T_s,\ B+2\max(\alpha,\beta)\bigr)$, with the split of Proposition~\ref{prop:split}.
+If $\alpha=\beta$, this equals the size $R^++R^-$ of the row of fixed height (Lemma~\ref{lem:zone}~(iii)).
+The allowed overhang and the minimum distance are not used.
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] With $\alpha=\beta=\lambda/2$, $B+2\alpha=T_s$, and the strut does not change.
+  \item[(ii)\hspace{.5\zw}] With $\alpha=\beta=\lambda$, $T_s'=2T_s-B$.
+  \item[(iii)\hspace{.5\zw}] With $B_{\max}$ the size of the largest body in the table and $\alpha=\beta=\lambda/2+(B_{\max}-B)/2$, $T_s'=T_s+B_{\max}-B$, and the clearance when a body of size $B_{\max}$ is placed at the center of the row is $\lambda/2$.
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) and (ii) follow by substitution.
+(iii) The clearance is $(T_s'-B_{\max})/2=(T_s-B)/2$.
+\end{shoumei}
+
+\begin{stmt}[Values under (u)\pTeX{}]{Example}
+When typeset with \upLaTeX{}, the sum of the height and depth of the strut remains \jcmdata{up.halfleading.total} with \opt{halfleading} and becomes \jcmdata{up.linegap.total} with \opt{linegap}.
+In Corollary~\ref{cor:ptex}~(iii), for the size $B_{\max}={}$\jcmdata{up.recipe.maxbody} of the \cs{Large} body, $\alpha={}$\jcmdata{up.recipe.rulesep} and $T_s'={}$\jcmdata{up.recipe.total}, and the clearance is \jcmdata{up.recipe.gap}.
+\end{stmt}
+
+\section{Groups of horizontal rules}
+\label{sec:rule}
+
+\begin{stmt}[Group]{Definition}\label{def:group}
+$n\ge 1$ horizontal rules of thickness $w$ drawn in succession with spacing $s$ (from the edge of one rule to the edge of the next rule) are called a group of horizontal rules.
+The \kyocho{total thickness} of the group is
+\[
+  W_n=n\,w+(n-1)\,s
+\]
+\end{stmt}
+
+\begin{stmt}[Group of horizontal rules]{Proposition}\label{prop:rule}
+Let $y_0$ be the position of the boundary between the upper row and the lower row (measured downward), and let a space of $-W_n/2$ be inserted before and after the group.
+\begin{enumerate}
+  \item[(i)\hspace{.5\zw}] The length that the group occupies in the direction of the line pitch is $-W_n/2+W_n-W_n/2=0$.
+    With $d$ the depth of the upper row and $h$ the height of the lower row, the distance between the baselines of the two rows is $d+h$, independently of $n$.
+  \item[(ii)\hspace{.5\zw}] The center of the $k$-th rule is at $y_0-W_n/2+(k-1)(w+s)+w/2$, and the distance between the centers of adjacent rules is $w+s$.
+    This is the same as when the space is not inserted.
+  \item[(iii)\hspace{.5\zw}] The top of the group is at $y_0-W_n/2$ and the bottom at $y_0+W_n/2$, and their midpoint is $y_0$.
+\end{enumerate}
+When the space is not inserted, the distance between the baselines of the two rows is $d+h+W_n$.
+\end{stmt}
+\begin{shoumei}
+(i) It suffices to add the space, the rules and the spacings in order from the top.
+(ii) The top of the $k$-th rule is the point reached from the top $y_0-W_n/2$ after $k-1$ rules and $k-1$ spacings, and the center is $w/2$ below that point.
+(iii) These are intermediate values of the sum in (i).
+\end{shoumei}
+
+\jcmdmeasure{d0}{}{\TabDbl}\jcmdmeasure{d1}{\jacellmidsetup{rulecompensate}}{\TabDbl}%
+\begin{stmt}[Double rule]{Example}\label{ex:rule}
+In the table of Example~\ref{ex:values}, for a double rule with $w={}$\jcmddim{\arrayrulewidth} and $s={}$\jcmddim{\doublerulesep}, $W_2={}$\jcmddim{2\arrayrulewidth+\doublerulesep}.
+The measured distance between the baselines of two rows whose height is determined by the strut alone is \jcmdval{d0}{pitch[1]} ($T_s+W_2$) when the space is not inserted and \jcmdval{d1}{pitch[1]} ($T_s$) when it is inserted.
+The distance between the centers of the rules is \jcmdval{d1}{rules[2].mid-rules[1].mid} ($w+s$) in both cases.
+\end{stmt}
+\jcmdexpect{d0}{pitch[1]}{\dimexpr\baselineskip+2\arrayrulewidth+\doublerulesep\relax}%
+\jcmdexpect{d1}{pitch[1]}{\baselineskip}%
+\jcmdexpect{d1}{rules[2].mid-rules[1].mid}{\dimexpr\arrayrulewidth+\doublerulesep\relax}%
+\jcmdexpect{d1}{(rules[1].top+rules[2].bot)/2-r[1].bot}{0pt}%
+
+\begin{stmt}[Height of the table]{Corollary}\label{cor:height}
+In a table in which this space is inserted at every horizontal rule, the height of the table is the sum of the sizes of the rows.
+If the height of every row is determined by the strut alone, the height of the table is the product of the number of rows and $T_s$.
+The rules at the top and at the bottom of the table extend outside the box of the table by half the total thickness.
+\end{stmt}
+
+\section{Integer arithmetic}
+\label{sec:int}
+
+The implementation holds lengths as integers in sp (1/65536 of 1\,pt).
+Division by 2 is rounding to the nearest integer on the \hologo{TeX} side (the computation of $\delta$) and rounding down on the Lua side (the center of the row, the center of the body, half the line gap).
+
+\begin{stmt}[Rounding down]{Lemma}\label{lem:floor}
+For an integer $x$, $2\lfloor x/2\rfloor\le x\le 2\lfloor x/2\rfloor+1$.
+\end{stmt}
+
+\begin{stmt}[Error]{Corollary}\label{cor:error}
+The statement ``is at the center'' in Proposition~\ref{prop:center}~(i) and Proposition~\ref{prop:row}~(ii) holds in the implementation in the sense that the difference between the center of the body and the center of the row is at most 1\,sp.
+The value of \opt{halfleading} in Proposition~\ref{prop:half} is $\lfloor\lambda/2\rfloor$.
+\end{stmt}
+\begin{shoumei}
+The target $\lfloor(h-d)/2\rfloor$ and the current center $\lfloor(p-q)/2\rfloor$ (plus an integer offset) each differ from the value without rounding down by at most $1/2$.
+The shift is the difference of these two.
+\end{shoumei}
+
+The test for a tall row has a tolerance of 0.01\,pt (655\,sp).
+A row with $h_0+d_0\le T_s+0.01\,\mathrm{pt}$ is treated as a row whose height is determined by the strut alone.
+
+\section{What holds for each requirement}
+\label{sec:summary}
+
+For each of the requirements of Section~\ref{sec:req}, what can be said and what cannot be said is summarized.
+
+\komidashi{Invariance (R1)}
+In a row whose height is determined by the strut alone, it holds under the condition that the lowered contents fit within the strut (Proposition~\ref{prop:center}~(ii)).
+When the condition fails, the height or the depth of the row changes (Remark~\ref{rem:outside}).
+Row processing does not change the height and depth of the row unless a clearance is set (Proposition~\ref{prop:row}~(iv)).
+The widths of the columns appear in no formula (the contents are moved only vertically).
+With the method of changing the split of the strut, the size of the row does not change, but the top and the bottom of the row move relative to the contents (Proposition~\ref{prop:split}).
+
+\komidashi{Centering (R2)}
+It holds for Japanese text in the base font in a row whose height is determined by the strut alone (Proposition~\ref{prop:center}~(i), Proposition~\ref{prop:split}).
+In row processing, it holds when the shift lies in the range (Proposition~\ref{prop:row}~(ii), Proposition~\ref{prop:sep}~(v)).
+When the shift does not lie in the range (contents that determine the height of the row, for example), it does not hold (Example~\ref{ex:sum}).
+With \opt{baseline=row}, nothing is claimed for the cells other than the cell that gave $\kappa$.
+Cells with a different font size are off the center.
+
+\komidashi{Japanese and Latin (R3)}
+It holds (Proposition~\ref{prop:center}~(iii)).
+In row processing too, the characters and the boxes in a cell are moved by the same amount.
+
+\komidashi{Containment (R4)}
+It holds for the contents moved by row processing (Proposition~\ref{prop:row}~(i), Proposition~\ref{prop:sep}~(iv)).
+When the contents lowered by the macro layer extend beyond the strut, the row becomes larger (Remark~\ref{rem:outside}), so nothing extends outside the row.
+
+\komidashi{Baselines of the row (R5)}
+It holds with \opt{baseline=row} (Proposition~\ref{prop:row}~(iii), Proposition~\ref{prop:sep}~(vi)).
+With \opt{baseline=cell}, it is not required.
+
+\komidashi{Space (R6)}
+The height and depth of the row are at least those of the fixed height.
+If the contents fit within the fixed size, the row remains at the fixed height (Proposition~\ref{prop:sep}~(i)).
+Contents that exceed the fixed size are at least the minimum distance away from the edge of the row ((iii) of the same proposition).
+The height and depth of the row are the smallest values that satisfy the conditions, separately above and below for the unmoved cells, and as the size of the row for the movable groups ((ii) of the same proposition).
+The clearance of a group that extended the row equals the minimum distance (Proposition~\ref{prop:gap}).
+When \opt{inksep} is larger than the difference between the fixed height and the fixed size, the height of the row changes discontinuously with the contents (Remark~\ref{rem:jump}).
+For a cell with a paragraph, the fixed height and the fixed size are applied to the topmost line and the bottommost line of the paragraph (Definition~\ref{def:fixed}).
+The method of enlarging the strut acts uniformly on the whole table, and the allowed overhang and the minimum distance are not used (Corollary~\ref{cor:ptex}).
+
+\komidashi{Line pitch (R7)}
+It holds for horizontal rules drawn with \cs{hline} (Proposition~\ref{prop:rule}).
+It does not extend to rules that do not use \cs{hline} (the rules of \pkg{booktabs}, the rules inside \pkg{longtable}).
+
+\komidashi{Summary}
+(R3), (R4), (R5), (R6) and (R7) always hold, by the construction of the procedures.
+(R1) and (R2) hold conditionally.
+When (R2) conflicts with (R4) or (R5), (R4) and (R5) are honored first.
+(R6) takes precedence over (R1).
+
+The following three sections describe the connection between the formalization and the implementation.
+They are the correspondence between the symbols and \hologo{TeX} concepts (Section~\ref{sec:tex}), the verification of the proofs with Lean (Section~\ref{sec:lean}), and the comparison of the model with the implementation (Section~\ref{sec:check}).
+
+\section{Correspondence with \protect\hologo{TeX} concepts}
+\label{sec:tex}
+
+\begin{jcmcenter}{tab:tex}{Symbols and \hologo{TeX} concepts}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.27\linewidth}>{\raggedright\arraybackslash}p{.65\linewidth}}
+\toprule
+  Symbol & \hologo{TeX} concept\\\midrule
+  $h_0$, $d_0$ (original strut) & Height and depth of \cs{strutbox}\\
+  $a$, $e$ & \cs{arraystretch}, \cs{extrarowheight}\\
+  $h_s$, $d_s$ & Height and depth of \cs{@arstrutbox}, which \pkg{array} builds for each table. A copy of it (\cs{@arstrut}) is put in the first cell of each row\\
+  $p$, $q$ & Height and depth of an \cs{hbox} in which the reference character (\opt{refchar}) is set. In row processing, the JFM values held by \hologo{LuaTeX}-ja (multiplied by the font size)\\
+  $c$, $B$ & \cs{jacellmidcenter}, \cs{jacellmidbody}\\
+  $\delta$ & \cs{jacellmiddelta}. It is set in \texttt{yjabaselineshift} and \texttt{yalbaselineshift} of \hologo{LuaTeX}-ja\\
+  Height and depth of the row, $h$, $d$ & Height and depth of the \cs{hbox} of a row of \cs{halign}. The maximum of the heights and the maximum of the depths of the cells of the row (\texttt{unset})\\
+  Moving the contents of a cell upward & Added to the \texttt{yoffset} of characters and subtracted from the \texttt{shift} of boxes\\
+  Extending a row & The height and depth of the first cell of the row are enlarged. The box of the row is built by \hologo{TeX} after that\\
+  The point at which Procedures~\ref{proc:row} and~\ref{proc:sep} are carried out & Immediately before \hologo{LuaTeX} packs the row into an \cs{hbox} (\texttt{fin\_row} of \texttt{hpack\_filter})\\
+  $\alpha$, $\beta$ & \cs{jacellmidabovesep}, \cs{jacellmidbelowsep}\\
+  $\omega$ & \cs{jacellmidoverhang}\\
+  $\gamma^+$, $\gamma^-$ & \cs{jacellmidinksep} (when set)\\
+  Lines of a paragraph & Among the horizontal boxes at the beginning and at the end of a vertical box in a cell, the lines of a paragraph (\texttt{line}) and the rows of a table (\texttt{alignment})\\
+  $w$, $s$ & \cs{arrayrulewidth}, \cs{doublerulesep}\\
+  Space before and after a group & \cs{vskip} inside \cs{noalign}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+The ``moved extent'' of Definition~\ref{def:cell} is obtained from the list at the top level of the cell.
+Boxes are not entered.
+The ``measured extent'' is obtained by entering boxes, following Definition~\ref{def:nostrut}.
+Since the height and depth of a glyph node are the values of the ink bounds, the body of a Japanese character is looked up in the JFM.
+``On the baseline'' is decided by whether the sum of the \texttt{shift} of the boxes down to that glyph equals 0 or $-\delta$ (Japanese characters in a formula are wrapped in a box one by one, and \hologo{LuaTeX}-ja lowers that box by $\delta$).
+
+Whether a box is a natural box is decided by comparing the height and depth obtained from its contents with the height and depth of the box.
+The computation follows \hologo{LuaTeX}.
+The \texttt{yoffset} is added to the height of a glyph.
+From the depth of a glyph, the \texttt{yoffset} is subtracted only when it is positive.
+The depth of a lowered glyph is supplied by \hologo{LuaTeX}-ja with a rule of width 0.
+A cell of a finished table (a nested table) has its height and depth replaced by the values of the row, so it is treated as a natural box.
+
+The height of a row is the maximum of the height of the strut and the heights of the boxes of the cells.
+Since the height of the box of a cell is obtained with the \texttt{yoffset} of the glyphs included, the contents lowered by the macro layer satisfy (\ref{eq:inside}).
+
+\section{Verification with Lean}
+\label{sec:lean}
+
+The propositions of this document have been rewritten in the proof assistant Lean~4, and it has been checked that the proofs go through.
+The file is \texttt{lean/Jacellmid.lean} in the distribution.
+The check can be run with \texttt{lean/check.sh} (Lean~4 and Mathlib are required).
+
+What is checked with Lean is that the formulas written in this document have the properties written in it.
+That the formulas agree with the behavior of \texttt{jacellmid.lua} and \hologo{TeX} cannot be checked by the proofs in Lean.
+That is covered by the comparison of Section~\ref{sec:check}.
+
+\begin{jcmcenter}{tab:lean}{Statements of this document and theorems in Lean}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{.3\linewidth}>{\raggedright\arraybackslash}p{.6\linewidth}}
+\toprule
+  Statement of this document & Theorems in \texttt{Jacellmid.lean}\\\midrule
+  Proposition~\ref{prop:center} (vertical centering) & \texttt{center\_after\_shift}, \texttt{row\_unchanged}, \texttt{baseline\_kept}\\
+  Corollary~\ref{cor:sign} (sign of $\delta$) & \texttt{deltaA\_zero\_iff}, \texttt{deltaA\_anti}\\
+  Proposition~\ref{prop:split} (split of the strut) & \texttt{split\_total}, \texttt{split\_mid}\\
+  Proposition~\ref{prop:same} (agreement of the two methods) & \texttt{same\_position}\\
+  Lemma~\ref{lem:range} (range of the shift) & \texttt{range\_has\_zero}, \texttt{stays\_inside}, \texttt{clamp\_mem}, \texttt{clamp\_id}\\
+  Proposition~\ref{prop:row} (properties of rows with no clearance set) & (i): \texttt{stays\_inside}; (ii): \texttt{reaches\_target}; (iii): \texttt{baseline\_kept}\\
+  Lemma~\ref{lem:zone} (fixed height and fixed size) & \texttt{zone\_is\_body}, \texttt{fixed\_sub\_zone}, \texttt{fixed\_no\_lines}, \texttt{halfleading\_noop}\\
+  Proposition~\ref{prop:sep} (properties of rows with clearance set) & (i): \texttt{base\_le\_edge}, \texttt{edge\_fixed}, \texttt{margin\_le}, \texttt{zone\_group\_fits}; (ii): \texttt{edge\_least}, \texttt{size\_least}, \texttt{lack\_nonneg}; (iii): \texttt{edge\_ok}, \texttt{fits\_after}, \texttt{range\_nonempty}, \texttt{placed\_ok}; (iv): \texttt{margin\_nonneg}, \texttt{margin\_le\_gamma}, \texttt{placed\_ok}; (v): \texttt{reaches\_target}, \texttt{half\_mid}; (vi): \texttt{baseline\_kept}\\
+  Proposition~\ref{prop:gap} (clearance of the group that extended the row) & \texttt{exact\_gap}\\
+  Proposition~\ref{prop:par} (rows whose height is determined by a paragraph alone) & \texttt{stack\_target}\\
+  Remark~\ref{rem:jump} (jump) & \texttt{no\_jump}, \texttt{fixed\_sub\_zone}\\
+  Propositions~\ref{prop:half} and~\ref{prop:linegap} (line gap) & \texttt{halfleading\_fixed}, \texttt{centered\_gap}, \texttt{linegap\_fixed}, \texttt{linegap\_total}\\
+  Corollary~\ref{cor:ptex} (enlarging the strut) & \texttt{halfleading\_noop}, \texttt{linegap\_total}, \texttt{recipe}\\
+  Proposition~\ref{prop:rule} (group of horizontal rules) & \texttt{group\_zero}, \texttt{rule\_spacing}, \texttt{group\_center}, \texttt{group\_center\_mid}, \texttt{span\_one}\\
+  Lemma~\ref{lem:floor} (rounding down) & \texttt{floor\_half}\\
+  Numbers in Examples~\ref{ex:delta}, \ref{ex:sign}, \ref{ex:gap} and~\ref{ex:rule} & \texttt{example} in each section\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+In the Lean file, lengths are represented by rational numbers.
+Proposition~\ref{prop:row} and Proposition~\ref{prop:sep} are not written as one function for the whole procedure; the properties used at each step of the procedure are checked as separate theorems.
+That the steps are connected in the same way as in the implementation is checked in Section~\ref{sec:check}.
+
+\section{Comparison of the model with the implementation}
+\label{sec:check}
+
+Whether the formulas of this document (the model) agree with the behavior of \texttt{jacellmid.lua} and \hologo{TeX} is checked by measuring typeset tables.
+\texttt{doc/run.sh theory} runs this together with the check with Lean.
+
+\komidashi{The model is written separately and compared with measurements}
+\texttt{doc/test/theory-model.lua} is written from the formulas of this document: $\delta$ of Definition~\ref{def:delta}, Procedure~\ref{proc:row}, the quantities of Definition~\ref{def:fixed} and Procedure~\ref{proc:sep}.
+It does not load \texttt{jacellmid.lua}.
+\texttt{doc/test/09-theory.tex} actually typesets tables, measures the height and depth of the rows, the position of the baseline of each cell and the top of the body, and compares them with the predictions of the model (the allowed difference is 3\,sp).
+The height and depth of the strut and $\delta$ are read inside the table and passed to the model.
+The tables compared are as follows.
+\begin{itemize}
+  \item Rows whose height is determined by the strut alone: seven values of $a$ from 0.8 to 3.0, three values of $e$ (0\,pt, 2\,pt and 5\,pt), and two font sizes.
+    The formula for $\delta$, that the difference with \pkg{jacellmid} disabled equals $\delta$, that the difference with it enabled is 0, and that the height and depth of the row and the height of the table do not change (Proposition~\ref{prop:center}, Corollary~\ref{cor:sign}).
+    The combinations that fail the condition of Proposition~\ref{prop:center}~(ii) are compared with the model of row processing.
+  \item Tall rows: a cell with a box, a cell with a box of large depth, a cell with large text, and a row with two boxes, with the two values of \opt{baseline} and with \opt{tall=false} (Procedure~\ref{proc:row}, Proposition~\ref{prop:row}).
+    In rows with no clearance set, that the height and depth of the row do not change.
+  \item Cells with different font sizes: the default, \opt{percell} and the two values of \opt{baseline}.
+  \item Clearance: five dimensions, and \opt{abovesep}, \opt{belowsep}, \opt{halfleading} and \opt{linegap}, in rows with Japanese text, large text, small text and a box (Procedure~\ref{proc:sep}, Propositions~\ref{prop:sep}, \ref{prop:half} and~\ref{prop:linegap}).
+  \item A row in which the cell that determines the shift is small and a later cell determines the height of the row.
+    The amount by which the first cell is moved toward the center of the row is clamped to the range in which the later cell fits (step 4 of Procedure~\ref{proc:sep}).
+  \item A row in which cells of different font sizes stand side by side, with the clearance, the allowed overhang, the minimum distance and \opt{percell} set.
+  \item Allowed overhang and minimum distance: for a cell with non-Japanese characters, a cell with large text and a cell with a box, with \opt{overhang} not set, set to a value within which the contents fit, and set to a value that the contents exceed.
+    \opt{inksep} set to a value smaller than \opt{rulesep}, set to a larger value, and set without \opt{rulesep}.
+  \item Paragraph cells: paragraphs of two lines and of three lines in \texttt{p} columns and \texttt{b} columns.
+    A paragraph with non-Japanese characters in the last line.
+    A row in which a paragraph cell stands beside a box cell.
+    A paragraph without struts (\cs{parbox}).
+  \item Clearance of the group that extended the row: in a row with large text, that the measured clearance equals the minimum distance (Proposition~\ref{prop:gap}).
+  \item Groups of horizontal rules: from one to four rules, with the thickness of the rules and the spacing varied.
+    The distance between the rows, the distance between the centers of the rules, the position of the center of the group, and the height of the table (Proposition~\ref{prop:rule}, Corollary~\ref{cor:height}).
+\end{itemize}
+The model counts the number of times each point where the procedure branches is passed.
+There are seven of them: an unmoved cell extended the row, a movable group extended the row, the contents fitted within the allowed overhang, the fixed height is larger than the strut, the amount of movement was clamped to the range, the minimum distance is larger than the margin, and there is a cell with a paragraph.
+If any of the counts is 0, the comparison fails.
+
+\komidashi{The examples of this document are checked at every run}
+The numbers in the examples of this document are measured from actually typeset tables when the document is typeset.
+The values determined by the formulas of the propositions (the difference in Example~\ref{ex:delta}, the size of the rows in Example~\ref{ex:leading}, the distances in Example~\ref{ex:rule} and so on) are compared with the measured values, and a mismatch is recorded in the log.
+\texttt{doc/run.sh doc} fails when there is such a record.
+The numbers in the manual, the technical notes and the typography notes are produced by the same mechanism.
+
+\komidashi{(u)\pTeX{}}
+Proposition~\ref{prop:split} and Corollary~\ref{cor:ptex} are checked by \texttt{doc/test/07-uptex.tex}, which reads \cs{@arstrutbox} inside the table (that the center of the strut with the changed split agrees with the center of the body, that the sum of the height and depth does not change, and the sum when a clearance is set).
+
+\komidashi{What is not checked}
+The following are not covered by the comparison.
+\begin{itemize}
+  \item Of the computation of the measured extent and the moved extent (that the values \texttt{jacellmid.lua} obtains from the list of the cell are the values of Definition~\ref{def:cell} and Definition~\ref{def:nostrut}), the handling of formulas, \texttt{disc}, the natural box test, \texttt{m} columns and nested tables.
+    The cells of the compared tables are Japanese text of one size, non-Japanese characters, boxes that contain no characters, and paragraphs in \texttt{p} columns and \texttt{b} columns.
+    For these, \texttt{doc/test/06-regress.tex} checks the typeset result case by case.
+  \item The decision ``on the baseline'' (excluding Japanese characters in superscripts).
+    This is likewise checked by \texttt{06-regress.tex}.
+  \item \pkg{longtable} and \texttt{array} inside formulas.
+    The procedure is the same, but the compared tables are \texttt{tabular} only.
+  \item For Proposition~\ref{prop:rule}, use together with the coloring of \pkg{colortbl}.
+\end{itemize}
+
+\end{document}

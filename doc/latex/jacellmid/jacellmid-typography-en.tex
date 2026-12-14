@@ -1,0 +1,535 @@
+% !TEX program = lualatex
+%% jacellmid-typography-en.tex: the typography notes of the jacellmid package
+%% (within a row of a table, what is placed relative to what, and what is not moved)
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License. The full text is in LICENSE in the repository.
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% Typeset twice with LuaLaTeX. The sample tables are actually typeset with jacellmid, and the dimensions are measured after typesetting.
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage[en]{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={Typesetting with the jacellmid package},pdfauthor={Yuwsuke Kieda}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newcommand\TabMix{\begin{tabular}{|c|c|c|}\hline 和文 & 混植gy & English\\\hline\end{tabular}}
+\newcommand\TabInk[1]{\begin{tabular}{|c|}\hline #1\\\hline\end{tabular}}
+\newcommand\TabChars{\begin{tabular}{|c|c|c|c|}\hline 漢 & あ & 一 & 。\\\hline\end{tabular}}
+\newcommand\TabOverMix{%
+  \begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline
+    欧文 & gy(p)\\\hline
+    添え字 & $x_g$\\\hline
+  \end{tabular}}
+\newcommand\TabLarge{%
+  \begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline
+    {\Large 大きい和文} & 和文\\\hline
+  \end{tabular}}
+\newcommand\TabTallA{\begin{tabular}{|c|c|}\hline 見出し & \rule{8mm}{11mm}\\\hline\end{tabular}}
+\newcommand\TabTallB{\begin{tabular}{|c|c|}\hline 見出し & $\displaystyle\sum_{k=1}^{n} k^2$\\\hline\end{tabular}}
+\newcommand\TabPercell{%
+  \begin{tabular}{|c|c|}\hline 和文 & {\footnotesize 小さい和文}\\\hline\end{tabular}}
+\newcommand\TabThree{%
+  \begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline 和文\\\hline\end{tabular}}
+\newcommand\TabDbl{%
+  \begin{tabular}{|l|}\hline 和文\\\hline\hline 和文\\\hline\end{tabular}}
+\newcommand\TabGap{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}
+
+\title{Typesetting with the \pkg{jacellmid} package\\[.5\baselineskip]
+  \large Vertical position and clearance within the rows of a table\\[.3\baselineskip]
+  \normalsize Typography}
+\author{Yuwsuke Kieda}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+
+This document describes the tables typeset by the \pkg{jacellmid} package from the viewpoint of typography.
+It states what is placed relative to what within a row of a table, what is not moved, and what is kept first when not everything can be satisfied at once.
+It does not go into the mechanisms of \hologo{TeX}.
+Usage is in the manual (\texttt{jacellmid-en.pdf}), the mechanisms are in the technical notes (\texttt{jacellmid-technical-en.pdf}), and the procedure and the proofs of its properties are in the theory notes (\texttt{jacellmid-theory-en.pdf}).
+
+The samples are typeset with \pkg{jlreq} at 10\,pt on A4 paper; the line pitch (the distance between baselines) is \jcmddim{\baselineskip} and the em of the Japanese font is \jcmddim{\zw}.
+The numbers are measured each time this document is typeset.
+Only horizontal writing is covered (\pkg{jacellmid} does nothing in vertical writing).
+Where a statement of \emph{Requirements for Japanese Text Layout} (W3C, version of 11 August 2020; JLReq below) is cited, the section number is given.
+
+\tableofcontents
+
+\section{Scope of this document}
+
+\subsection{What is covered}
+
+A table is an arrangement of characters and numbers in small areas divided by rules or other means (JLReq 4.4.1).
+Typesetting a table involves decisions about the table as a whole, such as where on the page the table is placed, how the column widths are determined and how the rules are drawn, and decisions inside the table, namely how the contents are placed within each of the divided areas.
+
+Of the latter, \pkg{jacellmid} covers only the position in the block direction (the vertical direction in a table in horizontal writing).
+\begin{itemize}
+  \item Where in the vertical direction the contents of a cell are placed within the row (Sections~\ref{sec:center} to \ref{sec:tall}).
+  \item The clearance between the contents of a cell and the horizontal rules (Section~\ref{sec:gap}).
+  \item The line pitch across a horizontal rule (Section~\ref{sec:pitch}).
+\end{itemize}
+The position in the inline direction (left and right), the column widths, the thickness and kind of the rules, the font size of the table, and where on the page the table is placed are not covered (Section~\ref{sec:out}).
+
+\subsection{Aspects}
+
+This document describes the decisions of \pkg{jacellmid} under the following aspects.
+\begin{itemize}
+  \item Reference: what determines the height and depth of a row of a table, and what Japanese characters are designed relative to (Section~\ref{sec:basis}).
+  \item Centering: the center of what is placed at the center of what (Section~\ref{sec:center}).
+  \item Invariance: what is not moved when doing so (Section~\ref{sec:fixed}).
+  \item Alignment: what is aligned between the cells within one row (Sections~\ref{sec:mixed} and \ref{sec:rowbase}).
+  \item Size: when the font size or the height of the contents differs within a row (Sections~\ref{sec:size} and \ref{sec:tall}).
+  \item Space: what the clearance between the contents and the rules is measured from, and how much is taken (Section~\ref{sec:gap}).
+  \item Line pitch: the distance between rows is kept constant even where there are rules (Section~\ref{sec:pitch}).
+\end{itemize}
+
+\subsection{Terms}
+
+\begin{jcmcenter}{tab:terms}{Terms}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.6\linewidth}}
+\toprule
+  Term & Meaning in this document\\\midrule
+  Cell & Each of the areas of a table divided by rules or other means. JLReq calls it こま (koma) (JLReq 4.4.1)\\
+  Contents & The characters, formulas, figures and so on placed in a cell. The こま内容 (koma-naiyo) of JLReq\\
+  Row & A horizontal sequence in a table. The unit stacked in the block direction\\
+  Top and bottom of the row & The upper edge and the lower edge of the box of the row. Horizontal rules are drawn at the boundaries between rows\\
+  Center of the row & The midpoint between the top and the bottom of the row\\
+  Body (virtual body) & The virtual rectangular area occupied by one character. For a full-width Japanese character, it is a square whose side is the em of the Japanese font. JLReq calls it the 外枠 (sotowaku) of a character\\
+  Ink bounds (ink bounding box) & The area in which the shape of a character is actually displayed (JLReq glossary)\\
+  Baseline & The reference line along which Latin characters are arranged. The bottom of the body of a Japanese character is slightly below the baseline\\
+  Strut & A rule without width that determines the lower limits of the height and depth of a row. In a \hologo{LaTeX} table, each row contains one\\
+  Line pitch & The distance from the reference point of one line to the reference point of the adjacent line (JLReq glossary). In this document, it is measured as the distance between the baselines of adjacent rows\\
+  Line gap & The distance between the bodies of adjacent lines (JLReq glossary). The line pitch minus the size of the body\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{Reference: the strut and the body}
+\label{sec:basis}
+
+Two references are involved in a row of a \hologo{LaTeX} table.
+\begin{itemize}
+  \item The reference that determines the height and depth of the row: the strut.
+    The strut has the height and depth obtained by dividing the line pitch of the main text in the ratio of 7 above the baseline to 3 below it (when \cs{arraystretch} is 1; in this document, height \jcmddim{\ht\strutbox} and depth \jcmddim{\dp\strutbox}).
+    This split is based on the baseline.
+  \item The reference for Japanese characters: the body.
+    Japanese characters are designed at the center of the body.
+    The body extends far above the baseline and a little below it (with the font of this document, \jcmddim{\jacellmidbody/2+\jacellmidcenter} above and \jcmddim{\jacellmidbody/2-\jacellmidcenter} below).
+\end{itemize}
+\jacellmidmeasure
+The contents are placed on the baseline, and the top and bottom of the row are determined by the strut.
+Because the two references are determined separately, the center of the body does not coincide with the center of the row (Figure~\ref{fig:basis}).
+
+\begin{jcmfigure}{fig:basis}{A single cell (enlarged 7 times; the dotted line is the baseline, the dashed line is the center of the row, the frame is the body, and the thick line is the center of the body)}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdzoom[7]{bs0}{\jacellmiddisable}{\TabOne}
+\end{jcmfigure}
+
+In the cell of Figure~\ref{fig:basis}, the center of the row is \jcmdval{bs0}{r[1].center} above the baseline, the center of the body is \jcmdval{bs0}{r[1].c[1].jac} above it, and the difference is \jcmdval{bs0}{r[1].c[1].diff}.
+This difference depends on the line pitch, the font size and the font.
+When the height of the row is changed (\cs{arraystretch}), the sign also changes (Section~\ref{sec:stretch}).
+
+\section{Centering: the center of what is placed at the center of what}
+\label{sec:center}
+
+\subsection{The center of the body is placed at the center of the row}
+
+\pkg{jacellmid} places the center of the body of Japanese text at the center of the row.
+The center of the row is also the midpoint between the horizontal rule above and the horizontal rule below.
+The center of the body is what is placed there because Japanese characters are designed at the center of the body.
+
+\begin{jcmfigure}{fig:center}{Before and after loading the package (\cs{arraystretch} is 2; enlarged 3 times)}
+\jcmdtwo{Not loaded}{\jcmdzoom[3]{ce0}{\jacellmiddisable\renewcommand\arraystretch{2}}{\TabOne}}
+        {Loaded}{\jcmdzoom[3]{ce1}{\renewcommand\arraystretch{2}}{\TabOne}}
+\end{jcmfigure}
+
+In Figure~\ref{fig:center}, the difference between the center of the body and the center of the row is \jcmdval{ce0}{r[1].c[1].diff} when the package is not loaded and \jcmdval{ce1}{r[1].c[1].diff} when it is loaded.
+\jcmdexpect{ce1}{r[1].c[1].diff}{0pt}%
+
+\subsection{Placement by the body, not by the ink bounds}
+
+Placing the center of the ink bounds at the center of the row is another conceivable placement.
+The ink bounds differ from character to character (Figure~\ref{fig:ink}).
+If placement is by the center of the ink bounds, the position of the body, that is, the position of the line of characters, changes with the character.
+
+\begin{jcmfigure}{fig:ink}{The body (solid frame) and the ink bounds (dotted frame); the thick lines are their respective centers (enlarged 5 times)}
+\renewcommand\jcmdzoomwith{body,ink}%
+\jcmdzoom[5]{ik}{\jacellmiddisable}{\TabChars}
+\end{jcmfigure}
+
+\jcmdmeasure{ik1}{\jacellmiddisable}{\TabInk{漢}}\jcmdmeasure{ik2}{\jacellmiddisable}{\TabInk{永}}%
+\jcmdmeasure{ik3}{\jacellmiddisable}{\TabInk{あ}}\jcmdmeasure{ik4}{\jacellmiddisable}{\TabInk{国}}%
+\jcmdmeasure{ik5}{\jacellmiddisable}{\TabInk{ン}}\jcmdmeasure{ik6}{\jacellmiddisable}{\TabInk{一}}%
+\jcmdmeasure{ik7}{\jacellmiddisable}{\TabInk{。}}%
+\begin{jcmcenter}{tab:ink}{Difference between the center of the ink bounds and the center of the body (positive when the center of the ink bounds is higher; with the font of this document)}
+\begin{tabular}{crcrcr}
+\toprule
+  Character & Difference & Character & Difference & Character & Difference\\\midrule
+  漢 & \jcmdval{ik1}{r[1].c[1].jic-r[1].c[1].jac} & あ & \jcmdval{ik3}{r[1].c[1].jic-r[1].c[1].jac} & ン & \jcmdval{ik5}{r[1].c[1].jic-r[1].c[1].jac}\\
+  永 & \jcmdval{ik2}{r[1].c[1].jic-r[1].c[1].jac} & 国 & \jcmdval{ik4}{r[1].c[1].jic-r[1].c[1].jac} & 一 & \jcmdval{ik6}{r[1].c[1].jic-r[1].c[1].jac}\\
+     &  &  &  & 。 & \jcmdval{ik7}{r[1].c[1].jic-r[1].c[1].jac}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+The differences in Table~\ref{tab:ink} are the amounts by which the body of each character is off the center of the row when placement is by the center of the ink bounds.
+If placement is by the center of the body, the body is at the same position in the row for every character.
+
+The center of the body is not taken from fixed values of the font metrics; it is measured by typesetting the reference character (漢 by default) in the current font.
+The ratio of the height to the depth of the body differs from font to font.
+
+\section{Invariance: what is not moved}
+\label{sec:fixed}
+
+To place the center of the body at the center of the row, \pkg{jacellmid} moves only the contents of the cells.
+The following are not moved.
+\begin{itemize}
+  \item The positions of the horizontal rules and the vertical rules.
+  \item The height and depth of the rows.
+    Consequently, the height of the table and the position that the table occupies relative to the surrounding text.
+  \item The extent of the fill of the cells.
+  \item The column widths.
+\end{itemize}
+\jcmdmeasure{fx0}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabMix}%
+\jcmdmeasure{fx1}{\renewcommand\arraystretch{1.5}}{\TabMix}%
+Apart from the positions of the characters in the table, the page that contains the table is the same as before the package is loaded.
+For a table of three columns (\cs{arraystretch} is 1.5), the height of the table is \jcmdval{fx0}{total} before loading and \jcmdval{fx1}{total} after loading, and the width is \jcmdval{fx1}{wd} in both cases.
+\jcmdexpect{fx0}{total}{\dimexpr1.5\baselineskip+2\arrayrulewidth\relax}%
+\jcmdexpect{fx1}{total}{\dimexpr1.5\baselineskip+2\arrayrulewidth\relax}%
+
+The height and depth of the rows change when the user sets the clearance between the cells and the horizontal rules (Section~\ref{sec:gap}) and when the user sets the compensation for the thickness of horizontal rules (Section~\ref{sec:pitch}).
+Neither takes effect unless it is set.
+
+With (u)\pTeX{}, there is no means of moving the baseline of Japanese characters, so the top and bottom of the row are moved instead of the contents (the sum of the height and depth of the row is not changed).
+The positional relation between the contents and the row is the same as with \hologo{LuaTeX}-ja.
+The height of the table does not change either.
+
+\section{Alignment: Japanese text and Latin text}
+\label{sec:mixed}
+
+In a row where Japanese text and Latin text stand side by side, the two share a baseline.
+\pkg{jacellmid} moves Japanese text and Latin text by the same amount.
+The relation between the baselines of Japanese text and Latin text does not change, either within a cell or between cells (Figure~\ref{fig:mixed}).
+
+\begin{jcmfigure}{fig:mixed}{Cells of Japanese text, mixed Japanese and Latin text, and Latin text (\cs{arraystretch} is 2; enlarged 2.6 times; the dotted line is the baseline of the row)}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdzoom[2.6]{mx1}{\renewcommand\arraystretch{2}}{\TabMix}
+\end{jcmfigure}
+
+In the three cells of Figure~\ref{fig:mixed}, the baseline of the line of characters is at \jcmdval{mx1}{r[1].c[1].base}, \jcmdval{mx1}{r[1].c[2].base} and \jcmdval{mx1}{r[1].c[3].base} from the original baseline of the row (negative is below).
+All three are the same amount.
+\jcmdexpect{mx1}{r[1].c[1].base-r[1].c[2].base}{0pt}\jcmdexpect{mx1}{r[1].c[1].base-r[1].c[3].base}{0pt}%
+
+A cell with only Latin text also moves by the same amount as Japanese text.
+The center of the ink bounds of the Latin text is not what is placed at the center of the row.
+Throughout the table, the reference is the center of the body of Japanese text.
+If the amount of shift were changed according to whether a cell contains Japanese text, the baseline would differ from cell to cell within a row.
+
+\section{Relation to the height of the row}
+\label{sec:stretch}
+
+When the height of the row is changed (\cs{arraystretch}, \cs{extrarowheight}), the position of the center of the row changes, but the position of the center of the body does not.
+The difference between the two changes in both magnitude and sign with the height of the row (Table~\ref{tab:stretch}).
+
+\jcmdmeasure{s10}{\jacellmiddisable\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{s15}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{s20}{\jacellmiddisable\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{o10}{\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{o15}{\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{o20}{\renewcommand\arraystretch{2.0}}{\TabOne}%
+\begin{jcmcenter}{tab:stretch}{Height of the row, and the difference between the center of the body and the center of the row (positive when the center of the body is higher)}
+\begin{tabular}{rrrr}
+\toprule
+  \cs{arraystretch} & Sum of height and depth of the row & Not loaded & Loaded\\\midrule
+  1.0 & \jcmdval{s10}{r[1].tot} & \jcmdval{s10}{r[1].c[1].diff} & \jcmdval{o10}{r[1].c[1].diff}\\
+  1.5 & \jcmdval{s15}{r[1].tot} & \jcmdval{s15}{r[1].c[1].diff} & \jcmdval{o15}{r[1].c[1].diff}\\
+  2.0 & \jcmdval{s20}{r[1].tot} & \jcmdval{s20}{r[1].c[1].diff} & \jcmdval{o20}{r[1].c[1].diff}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+When the package is not loaded, with the settings of this document, Japanese text lies above the center of the row if \cs{arraystretch} is 1, and below it if \cs{arraystretch} is 1.5 or 2.
+\pkg{jacellmid} obtains the amount of shift for each table from the height of the rows of that table, so the center of the body is placed at the center of the row at any height.
+
+\section{Alignment: the baselines of the row}
+\label{sec:rowbase}
+
+As stated in Section~\ref{sec:mixed}, in a row whose height is determined by the strut alone, all cells are moved by the same amount.
+Within the row, the baselines of the cells are aligned.
+
+In a row whose height is determined by the contents (Section~\ref{sec:tall}), when the contents are to be moved toward the center of the row, the amount by which they can be moved differs from cell to cell.
+If each cell is moved by a different amount, the baselines of the cells within the same row do not agree.
+By default, \pkg{jacellmid} chooses to align the baselines of the row.
+\begin{itemize}
+  \item Cells that contain characters are all moved by the same amount.
+  \item That amount is the one that brings the center of the body of Japanese text closest to the center of the row, within the range in which the contents of no cell extend outside the row.
+  \item Cells that contain no characters (cells with only a figure or a rule) have no baseline, so they are not subject to the alignment.
+\end{itemize}
+If each cell is moved by a different amount, the baselines of the characters in the same row are at a different height in each cell.
+When placing at the center of the row and aligning the baselines of the row are incompatible, the latter is kept first (Section~\ref{sec:priority}).
+
+A placement in which the Japanese text of each cell is placed at the center of the row, cell by cell, can also be chosen (\opt{baseline=cell}).
+This placement is available for tables in which the cells are not read continuously across the row, such as a table with a column of headings and a column of numbers or figures.
+
+\section{Size: when font sizes differ}
+\label{sec:size}
+
+The amount of shift is determined from the text at the base size of the table.
+When the characters are made smaller only within a cell, the center of their body is lower than the center of the body at the base size.
+When they are moved by the amount determined at the base size, the center of the body of the small characters is off the center of the row.
+The baselines of the row are aligned (left of Figure~\ref{fig:size}).
+
+\begin{jcmfigure}{fig:size}{Text at the base size and small text (\cs{arraystretch} is 2; enlarged 2.4 times)}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdtwo{Default}{\jcmdzoom[2.4]{sz0}{\renewcommand\arraystretch{2}}{\TabPercell}}
+        {\opt{percell}, \opt{baseline=cell}}{\jcmdzoom[2.4]{sz1}{\jacellmidsetup{percell,baseline=cell}\renewcommand\arraystretch{2}}{\TabPercell}}
+\end{jcmfigure}
+
+In the cell with small characters in Figure~\ref{fig:size}, the difference between the center of the body and the center of the row is \jcmdval{sz0}{r[1].c[2].diff} by default and \jcmdval{sz1}{r[1].c[2].diff} with \opt{percell} and \opt{baseline=cell}.
+In the latter, the baselines of the two cells differ by \jcmdval{sz1}{r[1].c[2].base-r[1].c[1].base}.
+Here too, aligning the baselines of the row and placing the center of each body at the center of the row are incompatible.
+The default is to align the baselines of the row.
+
+\section{Size: when the height of the row is determined by the contents}
+\label{sec:tall}
+
+When a figure or a large formula is included, the height of the row is determined by those contents, not by the strut.
+The center of the row is at a different position from the center of a row determined by the strut alone.
+\pkg{jacellmid} obtains the center of the row again after all the contents of the row are present, and repositions the Japanese text there (\hologo{LuaTeX}-ja only).
+
+\begin{jcmfigure}{fig:tall}{A row with a figure and a row with a formula (enlarged 2.2 times; the dashed line is the center of the row)}
+\jcmdtwo{Row with a figure (a rectangle)}{\jcmdzoom[2.2]{ta1}{}{\TabTallA}}
+        {Row with a summation}{\jcmdzoom[2.2]{ta2}{}{\TabTallB}}
+\end{jcmfigure}
+
+On the left of Figure~\ref{fig:tall}, the center of the body of the heading 見出し is at the center of the row (the difference is \jcmdval{ta1}{r[1].c[1].diff}).
+The cell with the figure contains no characters, so the heading alone can be moved.
+On the right, the cell with the formula determines the height of the row, and there is no room to move the formula.
+Because the baselines of the row are aligned, the heading is not moved either, and the heading remains aligned with the baseline of the formula (the difference is \jcmdval{ta2}{r[1].c[1].diff}).
+\jcmdexpect{ta1}{r[1].c[1].diff}{0pt}%
+
+When the contents are moved, they are moved only as far as they stay within the row.
+The contents that determine the height of the row do not move.
+
+\section{Space: the clearance between the contents and horizontal rules}
+\label{sec:gap}
+
+\subsection{Minimum clearance}
+
+Clearance is taken between the contents of a cell and the rules.
+In its example of a table, JLReq sets the clearance in the block direction between a rule and the contents to 二分 (half an em) for a visible rule and to 四分 (a quarter of an em) for an invisible rule, and gives a quarter of an em as the minimum when there is no alternative (JLReq 4.4.3).
+A note on column widths in the same section sets the minimum clearance between an item and a rule in a table in horizontal writing to half an em (a quarter of an em when there is no room), and states that a clearance of 0 is to be avoided.
+
+In a \hologo{LaTeX} table, the clearance between the contents and the edge of the row is determined by the difference between the size of the strut and the size of the contents.
+If the contents are as large as the strut or larger, the clearance is 0.
+With \pkg{jacellmid}, the clearance between the body of Japanese text and the edge of the row can be specified (\opt{rulesep}).
+The row takes the height determined by this clearance.
+
+\begin{jcmfigure}{fig:gap}{A row with large characters (\opt{rulesep} set to half the em of the Japanese font)}
+\jcmdtwo{No setting}{\jcmdsample{gp0}{}{\TabLarge}}
+        {\opt{rulesep=.5}\cs{zw}}{\jcmdsample{gp1}{\jacellmidsetup{rulesep=.5\zw}}{\TabLarge}}
+\end{jcmfigure}
+
+In the row with large characters in Figure~\ref{fig:gap}, the clearance between the body and the edge of the row is \jcmdval{gp0}{r[2].ht-r[2].c[1].jbt} above and \jcmdval{gp0}{r[2].dp+r[2].c[1].jbb} below with no setting, and \jcmdval{gp1}{r[2].ht-r[2].c[1].jbt} above and \jcmdval{gp1}{r[2].dp+r[2].c[1].jbb} below with half an em (\jcmddim{.5\zw}) specified.
+The row with only Japanese text has a clearance of \jcmdval{gp0}{r[1].ht-r[1].c[1].jbt} above and below with no setting.
+Half an em is larger than this, so the row with only Japanese text is also extended (the sum of the height and depth of the row goes from \jcmdval{gp0}{r[1].tot} to \jcmdval{gp1}{r[1].tot}).
+\jcmdexpect{gp1}{r[1].tot}{\dimexpr\jacellmidbody+\zw\relax}%
+\jcmdexpect{gp1}{r[1].ht-r[1].c[1].jbt}{.5\zw}%
+
+\subsection{Keeping the height of the rows fixed}
+
+If the rows of a table differ in height according to their contents, the line pitch is not uniform.
+In a table for which a clearance is set, \pkg{jacellmid} determines the height of the rows on the following principles.
+\begin{itemize}
+  \item The height of a row is determined by the body of Japanese text at the base size of the table and the specified clearance.
+    This height does not depend on the contents of the row (\kyocho{fixed height}).
+  \item A row whose contents fit within the range obtained by adding the specified amount (\opt{overhang}) above and below the body of Japanese text (\kyocho{fixed size}) is left at the fixed height.
+  \item Only a row whose contents exceed that range is extended, to the size at which the specified distance (\opt{inksep}; the same as \opt{rulesep} if not specified) can be taken from the contents.
+    The amount of extension is only what is needed.
+\end{itemize}
+For the Latin ``g'', parentheses, and subscripts in formulas, the ink bounds extend outside the body of Japanese text.
+If the allowed overhang is left at 0, rows that contain these are extended according to the amount by which they extend outside, and their height differs from that of rows with only Japanese text.
+When an allowed overhang is specified, an overhang up to that amount does not change the height of the row.
+
+\jcmdmeasure{mx0}{}{\TabOverMix}\jcmdmeasure{mx1}{\jacellmidsetup{rulesep=halfleading}}{\TabOverMix}%
+\jcmdmeasure{mx2}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw}}{\TabOverMix}%
+\begin{jcmcenter}{tab:mix}{Sum of height and depth of the row of Japanese text, the row of the Latin text ``gy(p)'' and the row of the subscript ``$x_g$''}
+\begin{tabular}{lrrr}
+\toprule
+  Row & No setting & Half the line gap & Half the line gap, allowed overhang of 0.2\,\cs{zw}\\\midrule
+  Japanese text & \jcmdval{mx0}{r[1].tot} & \jcmdval{mx1}{r[1].tot} & \jcmdval{mx2}{r[1].tot}\\
+  Latin text & \jcmdval{mx0}{r[2].tot} & \jcmdval{mx1}{r[2].tot} & \jcmdval{mx2}{r[2].tot}\\
+  Subscript & \jcmdval{mx0}{r[3].tot} & \jcmdval{mx1}{r[3].tot} & \jcmdval{mx2}{r[3].tot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+\jcmdexpect{mx2}{r[2].tot}{\baselineskip}\jcmdexpect{mx2}{r[3].tot}{\baselineskip}%
+With the text font of this document, the ink bounds of ``('' extend \jcmdval{mx1}{r[2].tot-r[1].tot} below the body of Japanese text, and those of the subscript ``g'' extend \jcmdval{mx1}{r[3].tot-r[1].tot} below it (in the column ``Half the line gap'' of Table~\ref{tab:mix}, these appear as the differences from the row of Japanese text).
+
+When only the allowed overhang is specified, the height of the row increases by that amount at once at the point where the contents exceed that amount.
+If the distance taken from the contents that exceed it is set to no more than the clearance minus the allowed overhang, the height of the row changes continuously with the size of the contents.
+
+\subsection{What the clearance is measured from}
+
+The reference on the side of the contents from which the clearance is measured varies with the kind of contents.
+\begin{itemize}
+  \item Japanese characters are measured from the body.
+    If they were measured from the ink bounds, the height of the row would differ between a row with only characters whose ink bounds are small (such as 一) and a row with characters whose ink bounds are large.
+    Measured from the body, rows of Japanese text of the same size have the same height.
+  \item Non-Japanese characters, such as Latin text, are measured from the ink bounds.
+    These characters have nothing that corresponds to the body of Japanese text.
+    A character whose ink bounds extend outside the body of Japanese text (such as the lower part of ``g'') extends its row when it exceeds the allowed overhang.
+  \item Formulas, figures and boxes are measured from their outer dimensions.
+    The part due to struts inside a box is excluded (a paragraph cell of \pkg{array} has struts inside its box).
+\end{itemize}
+Fills and struts are not measured.
+A fill extends to the edges of the row, so if it were measured, a row with a fill would always be extended.
+
+\subsection{Using the line gap as the reference}
+
+Besides being specified as a dimension, the value of the clearance can be specified with reference to the line gap in the table.
+The line gap in the table is the line pitch in the table (the sum of the height and depth of the strut) minus the size of the body (in the main text of this document, \jcmddim{\ht\strutbox+\dp\strutbox} minus \jcmddim{\jacellmidbody}, which is \jcmddim{\ht\strutbox+\dp\strutbox-\jacellmidbody}).
+\begin{itemize}
+  \item Half the line gap (\opt{rulesep=halfleading}).
+    This is equal to the clearance that a row with only Japanese text already has above and below.
+    The fixed height remains that of the strut, and only rows whose contents exceed the fixed size are extended.
+  \item The line gap (\opt{rulesep=linegap}).
+    The fixed height becomes larger by the line gap, and every row is extended.
+\end{itemize}
+
+\jcmdmeasure{lg0}{}{\TabLarge}\jcmdmeasure{lg1}{\jacellmidsetup{rulesep=halfleading}}{\TabLarge}%
+\jcmdmeasure{lg2}{\jacellmidsetup{rulesep=linegap}}{\TabLarge}%
+\begin{jcmcenter}{tab:leading}{Sum of height and depth of the rows of the table in Figure~\ref{fig:gap}}
+\begin{tabular}{lrrr}
+\toprule
+  Row & No setting & Half the line gap & Line gap\\\midrule
+  Row with only Japanese text & \jcmdval{lg0}{r[1].tot} & \jcmdval{lg1}{r[1].tot} & \jcmdval{lg2}{r[1].tot}\\
+  Row with large characters & \jcmdval{lg0}{r[2].tot} & \jcmdval{lg1}{r[2].tot} & \jcmdval{lg2}{r[2].tot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{Where on the rule the clearance is measured from}
+
+There are two views on where on the rule the clearance is measured from.
+One takes the distance to the center of the thickness of the rule as the clearance (the method given in a remark of JIS X 4051; with this method, the width of the rule is 0 in the calculation of the clearance), and the other takes the clearance from the edge of a rule that has width.
+For thin rules, the two methods do not differ much (all of the above is from a note in JLReq 4.4.3).
+
+The clearance of \pkg{jacellmid} is measured from the edge of the row.
+When the compensation for the thickness of horizontal rules (Section~\ref{sec:pitch}) is in effect, the center of the rule is at the edge of the row, so the clearance is measured from the center of the thickness of the rule.
+When the compensation is turned off, the edge of the row is the edge of the rule.
+
+\jcmdmeasure{rg1}{\jacellmidsetup{rulesep=linegap}}{\TabGap}%
+\jcmdmeasure{rg2}{\jacellmidsetup{rulesep=linegap,rulecompensate=false}}{\TabGap}%
+%% The value is taken here: the caption is set in \small, where the strut has a different size.
+\edef\jcmlinegap{\the\dimexpr\ht\strutbox+\dp\strutbox-\jacellmidbody\relax}%
+\begin{jcmcenter}{tab:rulegap}{Distance from the horizontal rule to the body of Japanese text when the line gap (\jcmddim{\jcmlinegap}) is specified}
+\begin{tabular}{lrr}
+\toprule
+  Measured & With compensation & Without compensation\\\midrule
+  From the center of the rule & \jcmdval{rg1}{r[2].c[1].bty-rules[2].mid} & \jcmdval{rg2}{r[2].c[1].bty-rules[2].mid}\\
+  From the edge of the rule & \jcmdval{rg1}{r[2].c[1].bty-rules[2].bot} & \jcmdval{rg2}{r[2].c[1].bty-rules[2].bot}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+The thickness of the rules in this document is \jcmddim{\arrayrulewidth}, and the difference between the two ways of measuring is half of that.
+
+\section{Line pitch: horizontal rules and the distance between rows}
+\label{sec:pitch}
+
+\subsection{Thickness of the rule and line pitch}
+
+The \cs{hline} of \hologo{LaTeX} separates the rows before and after it by the thickness of the rule.
+The line pitch where there is no rule and the line pitch where there is a rule differ by the thickness of the rule.
+The latter also differs from the line pitch of a paragraph in the table (the lines within a wrapped cell).
+
+With \pkg{jacellmid}, the length that a horizontal rule occupies in the block direction can be made 0 (\opt{rulecompensate}).
+The center of the rule comes to the boundary between rows.
+The upper half of the rule overlaps the area of the row above, and the lower half overlaps the area of the row below.
+The line pitch is the same whether or not there is a rule (Figure~\ref{fig:pitch}).
+
+\begin{jcmfigure}{fig:pitch}{A table of three rows (enlarged 3 times; the dotted lines are the baselines of the rows)}
+\renewcommand\jcmdzoomwith{base}%
+\jcmdtwo{No setting}{\jcmdzoom[3]{pt0}{}{\TabThree}}
+        {\opt{rulecompensate}}{\jcmdzoom[3]{pt1}{\jacellmidsetup{rulecompensate}}{\TabThree}}
+\end{jcmfigure}
+
+In the table of Figure~\ref{fig:pitch}, the distance between the baselines of the rows is \jcmdval{pt0}{pitch[1]} with no setting and \jcmdval{pt1}{pitch[1]} with \opt{rulecompensate}.
+The height of the table is \jcmdval{pt0}{total} with no setting and \jcmdval{pt1}{total} with \opt{rulecompensate}.
+The latter is 3 times the line pitch of the main text, \jcmddim{\baselineskip}.
+\jcmdexpect{pt1}{pitch[1]}{\baselineskip}\jcmdexpect{pt1}{pitch[2]}{\baselineskip}%
+\jcmdexpect{pt1}{total}{3\baselineskip}%
+
+In a table where the compensation for the rule thickness is in effect and the height of every row is determined by the strut alone, the height of the table is a multiple of the line pitch in the table (\pkg{jacellmid} does not place the table in register with the positions of the lines of the main text).
+
+\subsection{Double rules}
+
+Horizontal rules drawn in succession (such as a double rule) are treated as one group.
+The spacing of the rules within the group is not changed, and the center of the whole group is placed at the boundary between rows.
+The line pitch is the same as with a single rule.
+
+\jcmdmeasure{db0}{}{\TabDbl}\jcmdmeasure{db1}{\jacellmidsetup{rulecompensate}}{\TabDbl}%
+The distance between the baselines of the two rows on either side of a double rule is \jcmdval{db0}{pitch[1]} with no setting and \jcmdval{db1}{pitch[1]} with \opt{rulecompensate}.
+The distance between the centers of the two rules is \jcmdval{db1}{rules[3].mid-rules[2].mid} in both cases.
+\jcmdexpect{db1}{pitch[1]}{\baselineskip}%
+\jcmdexpect{db0}{rules[3].mid-rules[2].mid}{\dimexpr\doublerulesep+\arrayrulewidth\relax}%
+\jcmdexpect{db1}{rules[3].mid-rules[2].mid}{\dimexpr\doublerulesep+\arrayrulewidth\relax}%
+
+\subsection{Thickness of the rule}
+
+\pkg{jacellmid} does not change the thickness of the rules.
+JLReq lists 表罫 (omote-kei, 0.12\,mm), 中細罫 (chuboso-kei, 0.25\,mm) and 裏罫 (ura-kei, 0.4\,mm) as the values that JIS X 4051 gives for reference (note in JLReq 4.4.3).
+The thickness of the rules in this document is \jcmddim{\arrayrulewidth}, which is 0.12\,mm (\jcmddim{0.12mm}).
+
+\section{Order of priority}
+\label{sec:priority}
+
+When not everything can be satisfied at once, \pkg{jacellmid} keeps the following in this order.
+The lower an item is in the list, the earlier it gives way.
+\begin{enumerate}
+  \item Contents are not lost, and their order is not changed.
+    Rules, fills and column widths are not changed.
+  \item Contents do not extend outside the row.
+  \item The specified clearance is secured (when it is set).
+    For this, rows are extended.
+  \item The baselines of the row are aligned (with \opt{baseline=row}).
+  \item The center of the body of Japanese text is placed at the center of the row.
+\end{enumerate}
+The height and depth of the rows are not changed unless the clearance or the compensation for the rule thickness is set.
+When they are set, item 3 takes precedence over this.
+This is because the clearance is something that the user has explicitly requested.
+
+Items 4 and 5 conflict in a row whose height is determined by contents that include characters, and in a row where cells of different font sizes stand side by side.
+By default, item 4 is kept first.
+With \opt{baseline=cell}, item 4 is dropped and item 5 is kept.
+
+\section{Layout decisions and settings}
+
+\begin{jcmcenter}{tab:decisions}{Layout decisions and settings}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.28\linewidth}>{\raggedright\arraybackslash}p{.3\linewidth}>{\raggedright\arraybackslash}p{.3\linewidth}}
+\toprule
+  Decision & Default & Alternative\\\midrule
+  What is placed at the center of the row & The center of the body of Japanese text (the reference character is 漢) & Change the reference character (\opt{refchar})\\
+  Rows whose height is determined by the contents & Reposition at the center of the row (\opt{tall=true}) & Do not reposition (\opt{tall=false})\\
+  Baselines of the row when repositioning & Align (\opt{baseline=row}) & Center cell by cell (\opt{baseline=cell})\\
+  Font size of each cell & Determined at the base size & Determined at the size of that cell (\opt{percell})\\
+  Clearance between the contents and horizontal rules & As in \hologo{LaTeX} (no setting) & A dimension, half the line gap, or the line gap (\opt{rulesep})\\
+  Amount by which the contents may extend outside the body of Japanese text & 0 (the row is extended by the amount of the overhang) & Specify the amount (\opt{overhang})\\
+  Distance between the contents that exceed the allowed overhang and the horizontal rule & Same as the clearance & Set a different value (\opt{inksep})\\
+  Horizontal rules and line pitch & As in \hologo{LaTeX} (rows are separated by the thickness of the rule) & Compensate for the thickness of the rule (\opt{rulecompensate})\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{What is not covered}
+\label{sec:out}
+
+\begin{itemize}
+  \item \kyocho{Position in the inline direction}. The horizontal position of the contents of a cell (flush left, centered, flush right, alignment at the decimal point, even distribution) is determined by the column specification.
+  \item \kyocho{Column widths and horizontal clearance}. The column widths and the clearance between the contents and the vertical rules are not changed.
+  \item \kyocho{Rules}. Where they are drawn, their thickness and their kind are not changed.
+  \item \kyocho{Font size and line pitch of the table}. The font size of the table and the line pitch in the table (\cs{arraystretch}) are determined by the author of the document.
+    \pkg{jacellmid} covers the position within the rows so determined.
+  \item \kyocho{Placement of the table}. Where on the page the table is placed, the space before and after the table, and placing the table in register with the lines of the main text are not covered.
+  \item \kyocho{Vertical writing}. Nothing is done in a table in vertical writing.
+  \item \kyocho{Tables that do not use \cs{halign}}. Tables of \pkg{tabularray} are not supported.
+\end{itemize}
+
+\end{document}

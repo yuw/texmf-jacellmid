@@ -1,0 +1,96 @@
+% !TEX program = lualatex
+%
+% 00-measure.tex --- 基本量の実測
+%
+% 目的: 基本量（行送り，支柱，和文のボディー，ずれ）の実測値を得る．
+%       出力はPDFではなくログ．次のように実行して[MEASURE]行を拾う:
+%
+%           lualatex 00-measure.tex | grep MEASURE
+%
+% 注意: \zw / \zh がdimenとして直接使えない環境なら，該当行でエラーになる．
+%       その場合は\ltjgetparameter 経由に書き換える．
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+
+\makeatletter
+
+% 単一の寸法をログに出す
+\newcommand*\Report[2]{\typeout{[MEASURE] #1 = \the#2}}
+
+% ボックスのht/dp/wdと幾何中心をログに出す
+\newcommand*\ReportBox[2]{%
+  \typeout{[MEASURE] #1 : ht=\the\ht#2 \space dp=\the\dp#2 \space
+           wd=\the\wd#2 \space center=\the\dimexpr(\ht#2-\dp#2)/2\relax}%
+}
+
+% 指定した\arraystretch でのずれ量を出す
+% #1 = arraystretchの値
+\newcommand*\ReportMisalign[1]{%
+  \begingroup
+    \renewcommand\arraystretch{#1}%
+    \setbox\z@\hbox{漢}%
+    \dimen@  = \arraystretch\ht\strutbox   % 行ボックスの高さ
+    \dimen@ii= \arraystretch\dp\strutbox   % 行ボックスの深さ
+    \typeout{[MEASURE] arraystretch=#1 :
+      rowcenter=\the\dimexpr(\dimen@-\dimen@ii)/2\relax \space
+      jacellmid=\the\dimexpr(\ht\z@-\dp\z@)/2\relax \space
+      MISALIGN=\the\dimexpr(\ht\z@-\dp\z@)/2-(\dimen@-\dimen@ii)/2\relax}%
+  \endgroup
+}
+
+\begin{document}
+
+\typeout{[MEASURE] ======== jacellmid measurement ========}
+\typeout{[MEASURE] fontsize = \f@size pt / baselineskip = \the\baselineskip}
+
+% ---- 和文の寸法 ----
+\setbox\z@\hbox{漢}\ReportBox{和文 漢}{\z@}
+\setbox\z@\hbox{あ}\ReportBox{和文 あ}{\z@}
+\setbox\z@\hbox{永}\ReportBox{和文 永}{\z@}
+\setbox\z@\hbox{，}\ReportBox{和文 読点}{\z@}
+
+% ---- 欧文の寸法（比較用）----
+\setbox\z@\hbox{M}\ReportBox{欧文M}{\z@}
+\setbox\z@\hbox{Mg}\ReportBox{欧文Mg}{\z@}
+\setbox\z@\hbox{x}\ReportBox{欧文x}{\z@}
+
+% ---- strut ----
+\ReportBox{strutbox}{\strutbox}
+
+% ---- LuaTeX-jaの全角量 ----
+% \zw と\zh はdimenとして使う（単位ではない）
+\Report{zw}{\zw}
+\Report{zh}{\zh}
+
+% ---- 数式軸（現行の\parbox[c] / m{}列の基準）----
+% \textfont2は数式モードに入るまで設定されない（外で読むと0ptになる）．
+% \hbox{$...$}の中で測ること．
+\setbox\z@\hbox{$\Report{math axis (fontdimen22 textfont2)}{\fontdimen22\textfont2}$}
+
+% ---- \parbox[c] / m{}列が実際に使う中心 ----
+% \parbox[c]は「(ht-dp)/2が数式軸に来る」ように置かれる．
+\setbox\z@\hbox{\parbox[c]{2\zw}{漢}}\ReportBox{parbox[c]{漢}}{\z@}
+\setbox\z@\hbox{\parbox[c]{2\zw}{Mg}}\ReportBox{parbox[c]{Mg}}{\z@}
+
+% ---- arraystretchを振ったときのずれ ----
+% 符号が反転する点がある
+\ReportMisalign{1.0}
+\ReportMisalign{1.2}
+\ReportMisalign{1.5}
+\ReportMisalign{1.58}
+\ReportMisalign{1.6}
+\ReportMisalign{2.0}
+\ReportMisalign{3.0}
+
+% ---- 実際のtabularの中での\@arstrutbox ----
+% \@arstrutboxは\@arrayの内側でしか設定されないので，表の中で測る
+\begin{tabular}{c}
+  \ReportBox{arstrutbox (tabular内で実測)}{\@arstrutbox}漢\\
+\end{tabular}
+
+\typeout{[MEASURE] ======== end ========}
+
+このファイルの出力PDFに意味はありません．ログの\texttt{[MEASURE]}行を見てください．
+
+\end{document}

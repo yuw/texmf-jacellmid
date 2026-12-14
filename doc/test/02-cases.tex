@@ -1,0 +1,173 @@
+% !TEX program = lualatex
+%
+% 02-cases.tex --- 互換性の網羅ケース（リグレッションテストの本体）
+%
+% jacellmid.styを実装したら，\usepackage{jacellmid}をコメントアウトした版と
+% 有効にした版の両方を作り，以下を確認する:
+%
+%   (a)和文の縦位置が改善している
+%   (b)それ以外（罫線位置，背景色の塗り範囲，列幅，改ページ）が壊れていない
+%
+% 画像は使わず\rule で代用しているので，外部ファイルは不要．
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+
+% OFF版と比べたいときはjacellmid=offでロードするか\jacellmiddisable を使う
+\usepackage{jacellmid}
+
+\newcommand\Case[1]{\subsection*{#1}}
+
+\begin{document}
+
+\section*{jacellmid互換性テストケース}
+
+各ケースについて，和文の縦位置と，罫線・背景・列幅が正しいかを確認する．
+
+%======================================================================
+\Case{C-01基本(l / c / r)}
+
+\begin{tabular}{|l|c|r|}\hline
+  左寄せ & 中央 & 右寄せ\\\hline
+  Latin & Mixed混植 & 123 \\\hline
+  深さgy & 和文 & 記号 --- \\\hline
+\end{tabular}
+
+%======================================================================
+\Case{C-02 arraystretchを振る}
+
+% ずれの符号が反転する
+\begin{tabular}{|c|c|c|}\hline
+  \multicolumn{3}{|c|}{arraystretch比較} \\\hline
+  1.0 & 1.58 & 3.0 \\\hline
+\end{tabular}
+\par\medskip
+{\renewcommand\arraystretch{1.0}%
+ \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}\quad
+{\renewcommand\arraystretch{1.58}%
+ \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}\quad
+{\renewcommand\arraystretch{3.0}%
+ \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+
+%======================================================================
+\Case{C-03 p / m / b列}
+
+% p列，m列，b列のどれにも補正がかかること
+\begin{tabular}{|p{24mm}|m{24mm}|b{24mm}|}\hline
+  p列．折り返しのある和文の段落がここに入る．
+  & m列．折り返しのある和文の段落がここに入る．
+  & b列．折り返しのある和文の段落がここに入る．\\\hline
+  短い & 短い & 短い\\\hline
+\end{tabular}
+
+%======================================================================
+\Case{C-04 multicolumn / multirow}
+
+\begin{tabular}{|c|c|c|}\hline
+  \multicolumn{2}{|c|}{結合セル 和文} & 単独\\\hline
+  \multirow{3}{*}{縦結合 和文} & あ & い\\\cline{2-3}
+   & う & え\\\cline{2-3}
+   & お & か\\\hline
+\end{tabular}
+
+%======================================================================
+\Case{C-05背の高い内容で行が伸びる（マクロ層では解けないケース）}
+
+% 経路Aでは対応できない．経路Bの主目的．
+\begin{tabular}{|c|c|}\hline
+  和文ラベル & \rule{16mm}{18mm} \\\hline
+  和文ラベル & \rule{16mm}{8mm} \\\hline
+  和文ラベル & $\displaystyle\sum_{i=1}^{n}\frac{x_i^2}{y_i}$ \\\hline
+\end{tabular}
+
+%======================================================================
+\Case{C-06 booktabs}
+
+% 罫線の位置が内容と一緒に動いてはいけない
+\begin{tabular}{lcr}\toprule
+  項目 & 分類 & 数量\\\midrule
+  和文の行 & あ & 12 \\
+  Latin row & b & 34 \\\cmidrule(lr){1-2}
+  混植mixed & c & 56 \\\bottomrule
+\end{tabular}
+
+%======================================================================
+\Case{C-07 colortbl（背景の塗り範囲が内容と一緒に動いてはいけない）}
+
+\begin{tabular}{|c|c|}\hline
+  \rowcolor{yellow!30}
+  和文ヘッダ & Latin header \\\hline
+  \cellcolor{cyan!25}和文セル & 通常セル\\\hline
+  和文セル & \cellcolor{magenta!20}和文セル\\\hline
+\end{tabular}
+
+\par\medskip
+\noindent
+\textbf{判定基準:}塗り領域の上下端は罫線と一致したままで，
+中の文字だけが動いていること．塗りごとずれたら実装が誤り．
+
+%======================================================================
+\Case{C-08 tabularx}
+
+\begin{tabularx}{0.9\linewidth}{|X|X|}\hline
+  和文の長い文章がここに入って折り返される．折り返される．折り返される．
+  & Latin text that wraps here. Wraps here. Wraps here. \\\hline
+  短い & 短い\\\hline
+\end{tabularx}
+
+%======================================================================
+\Case{C-09入れ子}
+
+\begin{tabular}{|c|c|}\hline
+  外側 和文 &
+  \begin{tabular}{|c|}\hline 内側 和文\\\hline 内側2行目\\\hline\end{tabular}
+  \\\hline
+\end{tabular}
+
+%======================================================================
+\Case{C-10単位がzw / zhの指定}
+
+% LuaTeX-jaの\zw / \zh はdimenであって単位ではない．
+% pTeX風にp{8zw}と書くと"Illegal unit of measure"になる．p{8\zw}が正．
+\begin{tabular}{|p{8\zw}|c|}\hline
+  全角8文字幅の列．和文の段落． & 和文\\\hline
+\end{tabular}
+
+%======================================================================
+\newpage
+\Case{C-11 longtable（arrayも読み込まれている場合のみフックが効く点に注意）}
+
+% arrayを読み込まないときはフックが効かない．
+\begin{longtable}{|c|c|c|}
+\hline
+  項目 & 和文の説明 & 値\\\hline
+\endfirsthead
+\hline
+  項目 & 和文の説明 & 値（続き）\\\hline
+\endhead
+\hline
+\endfoot
+  1 & 和文のセル & 100 \\\hline
+  2 & Latin cell & 200 \\\hline
+  3 & 混植mixedセル & 300 \\\hline
+  4 & 深さのあるgy & 400 \\\hline
+  5 & 和文のセル & 500 \\\hline
+\end{longtable}
+
+%======================================================================
+\Case{C-12縦組（スコープ外・何もしないことの確認）}
+
+% 横組用の補正が誤って当たっていないことを確認する．
+% 縦組環境の作り方はLuaTeX-jaマニュアルを参照して実装者が補うこと．
+% ここではプレースホルダのみ．
+
+\noindent（縦組のテストケースは実装者がLuaTeX-jaの\verb|\tate|を使って追加すること．
+確認すべきは「横組用の補正が当たっていないこと」．）
+
+\end{document}

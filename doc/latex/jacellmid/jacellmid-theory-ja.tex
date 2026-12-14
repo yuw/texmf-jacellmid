@@ -1,0 +1,893 @@
+% !TEX program = lualatex
+%% jacellmid-theory-ja.tex：jacellmidパッケージの定式化（要請，定義，命題，証明）
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% LuaLaTeXで2回組む．先にjacellmid-doc-uptex.tex（upLaTeX）を組んでおくこと
+%% （./run.sh docがまとめて行う）．例の数値は，実際にjacellmidで組んで測っている．
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={jacellmidパッケージの定式化},pdfauthor={木枝祐介}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newcommand\TabLargeOne{\begin{tabular}{|l|}\hline {\Large 大きい和文}\\\hline\end{tabular}}
+\newcommand\TabBox{\begin{tabular}{|c|c|}\hline 和文 & \rule[-3pt]{2pt}{23pt}\\\hline\end{tabular}}
+\newcommand\TabAl{\begin{tabular}{|c|c|}\hline 和文 & gy\\\hline\end{tabular}}
+\newcommand\TabPar{\begin{tabular}{|c|p{4\zw}|}\hline 和文 & 和文和文和文gy\\\hline\end{tabular}}
+\newcommand\TabSum{\begin{tabular}{|c|c|}\hline 総和 & $\displaystyle\sum_{k=1}^{n} k^2$\\\hline\end{tabular}}
+\newcommand\TabDbl{\begin{tabular}{l}和文\\\hline\hline 和文\end{tabular}}
+\newbox\kanbox \newbox\lkanbox
+\newcommand\mm{\mathrm{m}}
+
+\title{\pkg{jacellmid}パッケージの定式化\\[.5\baselineskip]
+  \large 要請，定義，命題，証明\\[.3\baselineskip]
+  \normalsize 数学的理論編}
+\author{木枝祐介}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+\setbox\kanbox\hbox{漢}{\Large\global\setbox\lkanbox\hbox{漢}}%
+
+\pkg{jacellmid}パッケージは，表の行の中で，セルの中身の天地の位置と，中身と横罫線とのアキを決め直す．
+この文書ではその判断を定式化する．
+まず，組版の上の要請を言葉で立てる（\ref{sec:req}節）．
+次に，行，支柱，ボディーを記号で表し（\ref{sec:def}節），支柱だけで高さの決まる行について，動かす量とその性質を述べる（\ref{sec:center}節）．
+続いて，行の高さが中身で決まる行を扱う手順（\ref{sec:row}節）と，中身と横罫線とのアキを扱う手順（\ref{sec:sep}節，\ref{sec:leading}節）を，実装（\texttt{jacellmid.lua}の\texttt{process\_row}と\texttt{process\_row\_sep}）に即して記し，その性質を証明する．
+横罫線のまとまり（\ref{sec:rule}節）と，整数での計算（\ref{sec:int}節）を述べた後，要請のそれぞれについて，言えることと言えないことをまとめる（\ref{sec:summary}節）．
+
+要請の意味と，それを選んだ理由は，タイポグラフィ編（\texttt{jacellmid-typography-ja.pdf}）に述べてある．
+使い方はマニュアル（\texttt{jacellmid-ja.pdf}），実装は技術編（\texttt{jacellmid-technical-ja.pdf}）にある．
+
+長さは行のベースラインから上向きに測る（ベースラインより下は負）．
+記号が\hologo{TeX}のどの概念にあたるかは\ref{sec:tex}節にまとめる．
+命題は定理証明支援系Lean 4でも確かめてある（\ref{sec:lean}節）．
+式が実装に合っていることは，組んだ表の実測と比べて確かめてある（\ref{sec:check}節）．
+例の数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに，実際に組んだ表から測って出している．
+
+\tableofcontents
+
+\section{要請}
+\label{sec:req}
+
+表の行の中の天地の位置について，求めることを挙げる．
+\begin{enumerate}
+  \item[(R1)\hspace{.5\zw}] \kyocho{不動}．横罫線の位置，行の高さと深さ，表の高さ，列の幅を変えない．
+    ただし，(R6)と(R7)を設定したときは，その分だけ行の高さと深さ，横罫線の位置が変わる．
+  \item[(R2)\hspace{.5\zw}] \kyocho{中央}．和文のボディーの中心を，行の中央（行の上端と下端の中央）に置く．
+  \item[(R3)\hspace{.5\zw}] \kyocho{和欧}．和文と欧文を，同じ量だけ動かす．
+  \item[(R4)\hspace{.5\zw}] \kyocho{収まり}．中身を，行の上端より上，下端より下に出さない．
+  \item[(R5)\hspace{.5\zw}] \kyocho{行のベースライン}．行の高さが中身で決まる行でも，字を含むセルを同じ量だけ動かし，セルのベースラインを揃えたままにする（\opt{baseline=row}のとき）．
+  \item[(R6)\hspace{.5\zw}] \kyocho{余白}．設定されたとき，行を，中身によらない一定の高さにする．
+    中身が一定の大きさを超えたときだけ，超えた側の行の端を，中身から指定の最小距離の所まで伸ばす．
+    伸ばす量は必要なだけにする．
+  \item[(R7)\hspace{.5\zw}] \kyocho{行送り}．設定されたとき，横罫線が行送り方向に占める長さを0にする．
+    続けて引いた横罫線の間隔は変えない．
+\end{enumerate}
+要請は互いにぶつかることがある．
+(R2)と(R4)は，行の高さを決めている中身ではぶつかる（動かす余地がない）．
+(R2)と(R5)は動かせる量の違うセルが並ぶ行でぶつかる．
+どちらを先に守るかは手順の順（手順\ref{proc:row}）に表れる．
+
+\section{記号と定義}
+\label{sec:def}
+
+\begin{stmt}[行]{定義}\label{def:row}
+行は高さ$h\ge 0$と深さ$d\ge 0$を持つ．
+行の上端はベースラインから$h$上，下端は$d$下にある．
+行の\kyocho{中央}の高さを
+\[
+  \mm(h,d)=\frac{h-d}{2}
+\]
+と書く．
+行の高さと深さの和$h+d$を，行の大きさと呼ぶ．
+\end{stmt}
+
+\begin{stmt}[支柱]{定義}\label{def:strut}
+表ごとに，支柱の高さ$h_s$と深さ$d_s$が決まる．
+もとの支柱の高さを$h_0$，深さを$d_0$，行の高さの倍率を$a$（\cs{arraystretch}），行の高さに足す量を$e$（\cs{extrarowheight}）とすると，
+\[
+  h_s=a\,(h_0+e),\qquad d_s=a\,d_0
+\]
+である．
+$T_s=h_s+d_s$を，表の中の行送りと呼ぶ．
+どの行も，$h\ge h_s$，$d\ge d_s$である．
+$h=h_s$かつ$d=d_s$の行を，\kyocho{支柱だけで高さの決まる行}と呼ぶ．
+\end{stmt}
+
+\begin{stmt}[ボディー]{定義}\label{def:body}
+フォントごとに，全角の和文のボディーの高さ$p$と深さ$q$が決まる．
+ボディーの\kyocho{中心}の高さは$c=\mm(p,q)=(p-q)/2$，ボディーの\kyocho{大きさ}は$B=p+q$である．
+表の地のフォントの値を$p$，$q$，$c$，$B$と書き，セルごとのフォントの値には添字を付ける．
+\end{stmt}
+
+\begin{stmt}[この文書の本文の値]{例}\label{ex:values}
+この文書の本文では，$h_0={}$\jcmddim{\ht\strutbox}，$d_0={}$\jcmddim{\dp\strutbox}，$p={}$\jcmddim{\ht\kanbox}，$q={}$\jcmddim{\dp\kanbox}である．
+$a=1$，$e=0$の表では，$T_s={}$\jcmddim{\ht\strutbox+\dp\strutbox}，行の中央は$\mm(h_s,d_s)={}$\jcmddim{(\ht\strutbox-\dp\strutbox)/2}，ボディーの中心は$c={}$\jcmddim{(\ht\kanbox-\dp\kanbox)/2}，ボディーの大きさは$B={}$\jcmddim{\ht\kanbox+\dp\kanbox}である．
+\cs{Large}のフォントでは，$p={}$\jcmddim{\ht\lkanbox}，$q={}$\jcmddim{\dp\lkanbox}である．
+\end{stmt}
+
+\section{支柱だけで高さの決まる行}
+\label{sec:center}
+
+\subsection{動かす量}
+
+\begin{stmt}[動かす量]{定義}\label{def:delta}
+表の\kyocho{動かす量}を
+\[
+  \delta=c-\mm(h_s,d_s)=\frac{p-q}{2}-\frac{h_s-d_s}{2}
+\]
+とする．
+正のとき，中身を下へ動かす．
+\end{stmt}
+
+\begin{stmt}[天地中央]{命題}\label{prop:center}
+支柱だけで高さの決まる行で，セルの中身を$\delta$だけ下げる．
+\begin{enumerate}
+  \item[(i)] 地のフォントの和文のボディーの中心は行の中央に配置される．
+  \item[(ii)] 下げた後の中身の上端が$h_s$以下，下端が$-d_s$以上なら，行の高さと深さは$h_s$，$d_s$のままである．
+    とくに，地のフォントの和文だけのセルでは，$p-\delta\le h_s$かつ$q+\delta\le d_s$が，その条件である．
+  \item[(iii)] 和文と欧文を同じ$\delta$だけ下げるので，セルの中でも，セルの間でも，字のベースラインの差は変わらない．
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) 下げた後のボディーの中心は$c-\delta=\mm(h_s,d_s)$である．
+(ii) 行の高さは，支柱の高さと，セルの中身の上端の最大であり，深さも同様である．
+条件のもとで，最大は支柱の値になる．
+(iii) 2つの字のベースラインの高さを$y_1$，$y_2$とすると，$(y_1-\delta)-(y_2-\delta)=y_1-y_2$である．
+\end{shoumei}
+
+\jcmdmeasure{c0}{\jacellmiddisable}{\TabOne}\jcmdmeasure{c1}{}{\TabOne}%
+\begin{stmt}[動かす量]{例}\label{ex:delta}
+例\ref{ex:values}の値では，$\delta={}$\jcmddim{(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}である．
+「和文」だけのセルの表を組んで測ると，ボディーの中心と行の中央との差は，\pkg{jacellmid}を働かせないとき\jcmdval{c0}{r[1].c[1].diff}，働かせたとき\jcmdval{c1}{r[1].c[1].diff}である．
+行の高さと深さは，どちらも\jcmdval{c1}{r[1].ht}と\jcmdval{c1}{r[1].dp}である．
+(ii)の条件は，$p-\delta={}$\jcmddim{\ht\kanbox-(\ht\kanbox-\dp\kanbox)/2+(\ht\strutbox-\dp\strutbox)/2}${}\le h_s$，$q+\delta={}$\jcmddim{\dp\kanbox+(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}${}\le d_s$で，満たされている．
+\end{stmt}
+\jcmdexpect{c0}{r[1].c[1].diff}{\dimexpr(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2\relax}%
+\jcmdexpect{c1}{r[1].c[1].diff}{0pt}\jcmdexpect{c1}{r[1].ht}{\ht\strutbox}\jcmdexpect{c1}{r[1].dp}{\dp\strutbox}%
+
+\begin{stmt}[条件を外れるとき]{注意}\label{rem:outside}
+命題\ref{prop:center}の(ii)の条件は，行の高さの倍率$a$が小さいときや，セルの中の字が大きいときに外れる．
+このとき，中身を下げた分だけ行の高さか深さが変わり，表の高さは\pkg{jacellmid}の有無で同じにならない．
+行の高さが支柱より大きくなった行は\ref{sec:row}節の手順で扱う．
+\end{stmt}
+
+\subsection{$\delta$の符号}
+
+\begin{stmt}[$\delta$の符号]{系}\label{cor:sign}
+$H=h_0+e$とし，$H>d_0$とする．
+$\delta$を$a$の関数として$\delta(a)=c-a\,(H-d_0)/2$と書くと，$\delta$は$a$について狭義に減少し，
+\[
+  a^*=\frac{2c}{H-d_0}
+\]
+で0になる．
+$a<a^*$なら$\delta>0$（下げる），$a>a^*$なら$\delta<0$（上げる）である．
+\end{stmt}
+\begin{shoumei}
+$\delta(a)$は，$a$の係数が$-(H-d_0)/2<0$の1次式である．
+\end{shoumei}
+
+\begin{stmt}[符号が変わる所]{例}\label{ex:sign}
+例\ref{ex:values}の値で$e=0$なら，$a^*=2\times$\jcmddim{(\ht\kanbox-\dp\kanbox)/2}$/$\jcmddim{\ht\strutbox-\dp\strutbox}で，約1.12である．
+$a^*$は，行送り，字の大きさ，フォント，$e$によって変わる．
+\end{stmt}
+
+\subsection{支柱の配分を変える方法}
+
+和文の字のベースラインを動かす手段のないエンジン（(u)\pTeX{}）では，中身を動かす代わりに，支柱の高さと深さの配分を変える．
+
+\begin{stmt}[支柱の配分]{命題}\label{prop:split}
+支柱の高さと深さを
+\[
+  h_s'=\frac{T_s}{2}+c,\qquad d_s'=\frac{T_s}{2}-c
+\]
+に変える．
+このとき，$h_s'+d_s'=T_s$であり，$\mm(h_s',d_s')=c$である．
+支柱だけで高さの決まる行では，中身を動かさなくても，地のフォントの和文のボディーの中心が，行の中央にある．
+\end{stmt}
+\begin{shoumei}
+和と差を計算すればよい．
+\end{shoumei}
+
+\begin{stmt}[2つの方法の一致]{命題}\label{prop:same}
+支柱だけで高さの決まる行で，行の下端から，地のフォントの和文のボディーの中心までの距離は，中身を$\delta$だけ下げる方法でも，支柱の配分を変える方法でも，$T_s/2$である．
+行の大きさは，どちらでも$T_s$である．
+\end{stmt}
+\begin{shoumei}
+中身を下げる方法では，$(c-\delta)+d_s=\mm(h_s,d_s)+d_s=T_s/2$．
+支柱の配分を変える方法では，$c+d_s'=T_s/2$．
+\end{shoumei}
+
+\begin{stmt}[(u)\pTeX{}での支柱]{例}\label{ex:split}
+この文書と同じクラスの設定で，\upLaTeX{}で組むと，支柱の高さと深さは，\jcmdata{up.strut.ht.orig}と\jcmdata{up.strut.dp.orig}から，\jcmdata{up.strut.ht}と\jcmdata{up.strut.dp}になる．
+和は\jcmdata{up.strut.total}のままで，行の中央は\jcmdata{up.strut.center}，ボディーの中心は\jcmdata{up.center}である．
+\end{stmt}
+
+\section{行の処理}
+\label{sec:row}
+
+行の高さが中身で決まる行，セルごとに字の大きさの違う行，中身と横罫線とのアキは，行のセルが出そろってから扱う．
+この節と次の節の手順は\hologo{LuaTeX}での処理である．
+この節ではアキを設定していない行を扱う．
+
+\subsection{セルの範囲}
+
+\begin{stmt}[セルの範囲]{定義}\label{def:cell}
+行の高さを$h$，深さを$d$とする．
+行のセル$i$について，次の量を定める．
+\begin{itemize}
+  \item \kyocho{測る範囲}$[e_i^-,e_i^+]$．
+    横罫線とのアキを測るための，中身の下端と上端である．
+    和文の字はボディー，和文でない字はインク境界，箱は支柱を除いた外形（定義\ref{def:nostrut}）で測る．
+    セルの直下の罫線と支柱は含めない．
+  \item \kyocho{動く範囲}$[c_i^-,c_i^+]$．
+    動かす対象（字と箱）の下端と上端である．
+    字はインク境界，箱は外形で測る．
+  \item \kyocho{いまの中心}$\kappa_i$．
+    セルの中で最初に見つかる，ベースラインの上にある和文の字の，ボディーの中心の高さである．
+    そのような字がなければ，$\kappa_i$は定めない．
+  \item \kyocho{段落の行の位置}$y_i^+\ge 0$，$y_i^-\le 0$．
+    セルの中に段落（縦の箱）があるとき，そのいちばん上の行と，いちばん下の行の，ベースラインの高さである．
+    段落がなければ，どちらも0とする．
+\end{itemize}
+字を含むセルの集合を$G$と書く．
+行は中身を含むように作られているので，
+\begin{equation}\label{eq:inside}
+  c_i^+\le h,\qquad c_i^-\ge -d,\qquad e_i^+\le h,\qquad e_i^-\ge -d
+\end{equation}
+である．
+\end{stmt}
+
+\begin{stmt}[支柱を除いた外形]{定義}\label{def:nostrut}
+箱の高さと深さが，\hologo{TeX}がその中身から求める値に一致するとき，その箱を\kyocho{自然な箱}と呼ぶ．
+箱の\kyocho{支柱を除いた外形}を，次のように定める．
+\begin{itemize}
+  \item 自然な横の箱では幅0の罫線（支柱）を除いた中身の範囲とする．
+    字は定義\ref{def:cell}の測る範囲の規則で，中の箱は支柱を除いた外形で，幅のある罫線はその高さと深さで測る．
+  \item 縦の箱では，先頭の箱と末尾の箱のそれぞれについて，外形と，支柱を除いた外形との差を，上端と下端から引く．
+  \item 自然でない箱（高さや深さを明示した箱）と，描画や座標の変換の命令を含む箱では，外形とする．
+\end{itemize}
+支柱を除いた外形は外形に含まれる．
+\end{stmt}
+
+マクロの層で中身を$\delta$だけ下げた後では，地のフォントの和文だけのセルは，$e_i^+=p-\delta$，$e_i^-=-q-\delta$，$\kappa_i=c-\delta$である．
+フォントの違うセルでは，$p$，$q$，$c$が，そのフォントの値になる．
+段落を組むセル（\texttt{p}列など）は箱の中の1行目と最終行に支柱を持つ．
+その箱の外形は支柱の高さと深さを含むが，測る範囲は含まない．
+
+\subsection{手順}
+
+\begin{stmt}[動かす量の切り詰め]{定義}
+$\mathrm{clamp}(u;\,l,r)=\max(l,\min(u,r))$とする．
+$l\le r$なら，$l\le\mathrm{clamp}(u;l,r)\le r$であり，$l\le u\le r$なら$\mathrm{clamp}(u;l,r)=u$である．
+\end{stmt}
+
+\begin{stmt}[動かせる範囲]{補題}\label{lem:range}
+式(\ref{eq:inside})のもとで，$-d-c_i^-\le 0\le h-c_i^+$である．
+セル$i$の中身を$u\in[-d-c_i^-,\,h-c_i^+]$だけ上へ動かすと，動かした後も，中身は行に収まる．
+\end{stmt}
+\begin{shoumei}
+前半は式(\ref{eq:inside})を移項したものである．
+後半は，$c_i^++u\le h$，$c_i^-+u\ge -d$．
+\end{shoumei}
+
+\begin{stmt}[アキを設定していない行]{手順}\label{proc:row}
+行のセルが出そろった時点の高さと深さを$h_0$，$d_0$とし，目標の高さを$\tau=\mm(h_0,d_0)$とする．
+\begin{itemize}
+  \item \opt{baseline=row}：$G$の中で$\kappa_i$の定まる最初のセルの$\kappa_i$を$\kappa$とし，
+    \[
+      l=\max_{i\in G}\,(-d_0-c_i^-),\qquad r=\min_{i\in G}\,(h_0-c_i^+),\qquad
+      u=\mathrm{clamp}(\tau-\kappa;\,l,r)
+    \]
+    として，$G$のすべてのセルの中身を$u$だけ上へ動かす．
+    $\kappa$が定まらなければ動かさない．
+  \item \opt{baseline=cell}：$\kappa_i$の定まるセル$i$ごとに，$u_i=\mathrm{clamp}(\tau-\kappa_i;\,-d_0-c_i^-,\,h_0-c_i^+)$として，そのセルの中身を$u_i$だけ上へ動かす．
+\end{itemize}
+\opt{percell}でないときは，$h_0+d_0$が$T_s$を超える行（背の高い行）だけに，この手順を行う．
+そのうえ\opt{tall=false}なら，どの行にも行わない．
+\end{stmt}
+
+支柱だけで高さの決まる行では，$\tau=\mm(h_s,d_s)$で，マクロの層の目標と同じである．
+
+\begin{stmt}[アキを設定していない行の性質]{命題}\label{prop:row}
+手順\ref{proc:row}が終わったとき，次のことが成り立つ．
+\begin{enumerate}
+  \item[(i)] （収まり）動かしたセルの中身は行$(h_0,d_0)$に収まっている．
+  \item[(ii)] （中央）\opt{baseline=row}で$l\le\tau-\kappa\le r$なら，$\kappa$を与えたセルの和文のボディーの中心は，行の中央$\mm(h_0,d_0)$にある．
+    \opt{baseline=cell}では，$-d_0-c_i^-\le\tau-\kappa_i\le h_0-c_i^+$を満たすセル$i$について，同じことが成り立つ．
+  \item[(iii)] （行のベースライン）\opt{baseline=row}では，$G$のセルどうしのベースラインの差は，手順の前と変わらない．
+  \item[(iv)] （行の大きさ）行の高さと深さは変わらない．
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) 補題\ref{lem:range}による．
+\opt{baseline=row}では，$l\le 0\le r$なので$l\le u\le r$であり，$G$のどのセルでも$-d_0-c_i^-\le u\le h_0-c_i^+$である．
+(ii) 条件のもとで$u=\tau-\kappa$なので，動かした後の中心は$\kappa+u=\tau$である．
+(iii) $G$のすべてのセルを同じ$u$だけ動かす．
+(iv) 手順は行の高さと深さを変えない．
+\end{shoumei}
+
+\jcmdmeasure{b0}{\jacellmiddisable}{\TabBox}\jcmdmeasure{b1}{}{\TabBox}%
+\jcmdmeasure{su1}{}{\TabSum}%
+\begin{stmt}[箱のある行]{例}\label{ex:box}
+「和文」のセルと，高さ20\,pt，深さ3\,ptの箱だけのセルが並ぶ行を考える．
+$h_0={}$\jcmdval{b1}{r[1].ht}，$d_0={}$\jcmdval{b1}{r[1].dp}で，$\tau=\mm(h_0,d_0)={}$\jcmdval{b1}{r[1].center}である．
+箱のセルは字を含まないので，$G$に入らない．
+「和文」のセルは$\kappa=c-\delta={}$\jcmddim{(\ht\strutbox-\dp\strutbox)/2}で，$u=\tau-\kappa$は範囲$[l,r]$に入る．
+測ると，ボディーの中心と行の中央との差は，\pkg{jacellmid}を働かせないとき\jcmdval{b0}{r[1].c[1].diff}，働かせたとき\jcmdval{b1}{r[1].c[1].diff}である．
+行の高さと深さは変わらない．
+\end{stmt}
+\jcmdexpect{b1}{r[1].c[1].diff}{0pt}\jcmdexpect{b1}{r[1].ht}{20pt}\jcmdexpect{b0}{r[1].ht}{20pt}%
+
+\begin{stmt}[動かせない行]{例}\label{ex:sum}
+「総和」のセルと，上下に限界の付いた総和の数式のセルが並ぶ行では，数式のセルが行の高さと深さを決めている．
+数式のセルも字を含むので$G$に入り，$c_i^+=h_0$，$c_i^-=-d_0$から$l=r=0$になる．
+$u=0$で，どのセルも動かない．
+測ると，「総和」のボディーの中心と行の中央との差は\jcmdval{su1}{r[1].c[1].diff}のままである．
+(R2)と(R5)がぶつかり，(R5)を守った例である．
+\end{stmt}
+
+\section{横罫線とのアキ}
+\label{sec:sep}
+
+\subsection{設定する量}
+
+\begin{stmt}[設定する量]{定義}\label{def:sep}
+横罫線とのアキについて，次の量を設定する．
+\begin{itemize}
+  \item \kyocho{アキ}$\alpha\ge 0$（上），$\beta\ge 0$（下）．
+    地のフォントの和文のボディーと，行の上端，下端との間に取る長さである（\opt{rulesep}，\opt{abovesep}，\opt{belowsep}）．
+  \item \kyocho{はみ出してよい量}$\omega\ge 0$．
+    中身が，地のフォントの和文のボディーの外に出てよい長さである（\opt{overhang}）．
+    設定しなければ0とする．
+  \item \kyocho{最小距離}$\gamma^+\ge 0$（上），$\gamma^-\ge 0$（下）．
+    はみ出してよい量を超えた中身と，行の上端，下端との間に取る長さである（\opt{inksep}）．
+    設定しなければ，$\gamma^+=\alpha$，$\gamma^-=\beta$とする．
+\end{itemize}
+$\alpha$，$\beta$，$\gamma^+$，$\gamma^-$のどれかが正のとき，アキが設定されていると言う．
+表の中の\kyocho{行間}を，$\lambda=T_s-B$とする（表の中の行送りから，地のフォントのボディーの大きさを引いた長さ）．
+\end{stmt}
+
+\begin{stmt}[一定の高さと，一定の大きさ]{定義}\label{def:fixed}
+行の段落の行の位置を，$y^+=\max_i y_i^+$，$y^-=\min_i y_i^-$とする．
+\begin{itemize}
+  \item \kyocho{一定の高さ}の行を，高さ$R^+$，深さ$R^-$の行とする．
+    \[
+      R^+=\max\Bigl(h_s,\ y^++h_s-\frac{\lambda}{2}+\alpha\Bigr),\qquad
+      R^-=\max\Bigl(d_s,\ -y^-+d_s-\frac{\lambda}{2}+\beta\Bigr)
+    \]
+    行のベースラインでは支柱を下回らない．
+    段落の行では，その行にある地のフォントのボディーから，アキを取った所までとする．
+  \item \kyocho{一定の大きさ}を，範囲$[-Z^-,\,Z^+]$とする．
+    \[
+      Z^+=y^++h_s-\frac{\lambda}{2}+\omega,\qquad Z^-=-y^-+d_s-\frac{\lambda}{2}+\omega
+    \]
+  \item 一定の大きさに収まっている側に取る\kyocho{余白}を，$\mu^+=\max\bigl(0,\ \min(R^+-Z^+,\ \gamma^+)\bigr)$，$\mu^-=\max\bigl(0,\ \min(R^--Z^-,\ \gamma^-)\bigr)$とする．
+\end{itemize}
+\end{stmt}
+
+\begin{stmt}[一定の高さと，一定の大きさ]{補題}\label{lem:zone}
+\begin{enumerate}
+  \item[(i)] $y^+=y^-=0$のとき，$Z^+=\mm(h_s,d_s)+B/2+\omega$，$Z^-=-\mm(h_s,d_s)+B/2+\omega$である．
+    一定の大きさは，ボディーの中心を支柱の中央に置いた地のフォントのボディーの，上と下に$\omega$を足した範囲で，その大きさは$B+2\omega$である．
+  \item[(ii)] $R^+-Z^+=\max(\lambda/2-y^+,\ \alpha)-\omega$，$R^--Z^-=\max(\lambda/2+y^-,\ \beta)-\omega$である．
+    $y^+=y^-=0$のときは，$\max(\lambda/2,\alpha)-\omega$，$\max(\lambda/2,\beta)-\omega$になる．
+  \item[(iii)] $y^+=y^-=0$で$\alpha=\beta$のとき，一定の高さの行の大きさは$R^++R^-=\max(T_s,\ B+2\alpha)$である．
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) $h_s-\lambda/2=(h_s-d_s)/2+B/2$，$d_s-\lambda/2=-(h_s-d_s)/2+B/2$．
+(ii) $h_s-(y^++h_s-\lambda/2)=\lambda/2-y^+$．
+下も同様である．
+(iii) $R^+=h_s+\max(0,\alpha-\lambda/2)$，$R^-=d_s+\max(0,\alpha-\lambda/2)$で，和は$T_s+2\max(0,\alpha-\lambda/2)=\max(T_s,\ T_s+2\alpha-\lambda)$．
+$T_s-\lambda=B$である．
+\end{shoumei}
+
+\subsection{手順}
+
+\begin{stmt}[アキを設定した行]{手順}\label{proc:sep}
+行のセルが出そろった時点の高さと深さを$h_0$，$d_0$とする．
+\begin{enumerate}
+  \item[1.] 動かすまとまりを決める．
+    \opt{baseline=row}では，$G$の中に$\kappa_i$の定まるセルがあれば，$G$の全体を1つのまとまりとし，最初の$\kappa_i$を$\kappa_g$とする．
+    \opt{baseline=cell}では，$\kappa_i$の定まるセルのそれぞれを，1つのまとまりとする．
+    まとまり$g$について，その範囲を$E_g^+=\max_{i\in g}e_i^+$，$E_g^-=\min_{i\in g}e_i^-$，段落の行の位置を$y_g^+=\max_{i\in g}y_i^+$，$y_g^-=\min_{i\in g}y_i^-$とする．
+    どのまとまりにも入らないセルを，動かさないセルと呼ぶ．
+  \item[2.] 動かさないセルから，行の高さと深さを決める．
+    \[
+      H=\max\Bigl(h_0,\ R^+,\ \max_{i:\,e_i^+>Z^+}(e_i^++\gamma^+)\Bigr),\qquad
+      D=\max\Bigl(d_0,\ R^-,\ \max_{i:\,-e_i^->Z^-}(-e_i^-+\gamma^-)\Bigr)
+    \]
+    $i$は動かさないセルを動く．
+  \item[3.] まとまり$g$が\kyocho{一定の大きさを超える}とは，$E_g^+-\kappa_g>Z^+-\mm(h_s,d_s)$または$\kappa_g-E_g^->Z^-+\mm(h_s,d_s)$であることを言う．
+    まとまりの上と下に取る余白を，
+    \[
+      (m_g^+,\,m_g^-)=\begin{cases}(\gamma^+,\,\gamma^-) & (g\text{が一定の大きさを超えるとき})\\
+        (\mu^+,\,\mu^-) & (\text{そうでないとき})\end{cases}
+    \]
+    とする．
+    足りない大きさを
+    \[
+      \varepsilon=\max\Bigl(0,\ \max_g\,\bigl(E_g^+-E_g^-+m_g^++m_g^--(H+D)\bigr)\Bigr)
+    \]
+    として，行を$(h_*,d_*)=(H+\varepsilon/2,\ D+\varepsilon/2)$にする．
+  \item[4.] 目標の高さを$\tau=\mm(h_*,d_*)$とし，まとまり$g$ごとに，
+    \[
+      u_g=\mathrm{clamp}\Bigl(\tau-\frac{y_g^++y_g^-}{2}-\kappa_g;\ \ -d_*+m_g^--E_g^-,\ \ h_*-m_g^+-E_g^+\Bigr)
+    \]
+    として，まとまりのすべてのセルの中身を$u_g$だけ上へ動かす．
+\end{enumerate}
+\end{stmt}
+
+手順3の条件は，まとまりの基準の和文を支柱の中央に置いたときに，まとまりの上端か下端が一定の大きさを超えるかどうかである．
+超えるまとまりには超えていない側にも最小距離を取る．
+超える側だけに取ると，上と下の余白が違ってくる．
+字の大きさの違うセルが並ぶ行では，基準の和文が大きい字でないとき，まとまりを置ける位置が1つに決まり，大きい字のボディーの上と下のアキが違う値になる．
+手順4で$(y_g^++y_g^-)/2$を引くのは，まとまりの中に段落があるとき，基準の和文のある行ではなく，いちばん上の行からいちばん下の行までの中央を，行の中央へ寄せるためである．
+
+\begin{stmt}[アキを設定した行の性質]{命題}\label{prop:sep}
+手順\ref{proc:sep}が終わったとき，次のことが成り立つ．
+\begin{enumerate}
+  \item[(i)] （一定の高さ）$h_*\ge R^+$，$d_*\ge R^-$である．
+    $h_0\le R^+$，$d_0\le R^-$，$Z^+\le R^+$，$Z^-\le R^-$とする．
+    動かさないセルの測る範囲が一定の大きさに収まり（$e_i^+\le Z^+$，$-e_i^-\le Z^-$），どのまとまりも一定の大きさを超えないなら，$(h_*,d_*)=(R^+,R^-)$である．
+  \item[(ii)] （必要なだけ）$H$は，$h_0$以上，$R^+$以上で，一定の大きさを上に超えた動かさないセルから$\gamma^+$以上離れる高さのうち，最も小さい．
+    $D$も同様である．
+    高さが$H$以上，深さが$D$以上で，どのまとまりも余白を取って収まる（$E_g^+-E_g^-+m_g^++m_g^-\le H'+D'$）行$(H',D')$の大きさは，$h_*+d_*$以上である．
+  \item[(iii)] （最小距離）一定の大きさを上に超えた動かさないセルは，$h_*-e_i^+\ge\gamma^+$を満たす．
+    下も同様である．
+    動かした後のまとまりは，$h_*-(E_g^++u_g)\ge m_g^+$，$d_*+(E_g^-+u_g)\ge m_g^-$を満たす．
+  \item[(iv)] （収まり）どのセルの測る範囲も行$(h_*,d_*)$に収まっている．
+  \item[(v)] （中央）まとまり$g$に段落がなく（$y_g^+=y_g^-=0$），$\tau-\kappa_g$が手順4の範囲に入るなら，$\kappa_g$を与えたセルの和文のボディーの中心は，行の中央$\mm(h_*,d_*)$にある．
+  \item[(vi)] （行のベースライン）\opt{baseline=row}では，$G$のセルどうしのベースラインの差は，手順の前と変わらない．
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i) 前半は，$H\ge R^+$，$D\ge R^-$，$\varepsilon\ge 0$による．
+後半では，手順2の最大の中に$\gamma^\pm$を含む項がなく，$H=R^+$，$D=R^-$である．
+手順3では，どのまとまりも$m_g^\pm=\mu^\pm$で，2つの不等式を足すと$E_g^+-E_g^-\le Z^++Z^-$である．
+$R^\pm-Z^\pm\ge 0$なので，$\mu^\pm\le R^\pm-Z^\pm$であり，$E_g^+-E_g^-+\mu^++\mu^-\le R^++R^-$，すなわち$\varepsilon=0$である．
+(ii) $H$は条件に現れる下限の最大である．
+後半は，$H'+D'\ge H+D$と，$H'+D'$がどのまとまりの$E_g^+-E_g^-+m_g^++m_g^-$以上であることから，$H'+D'\ge H+D+\varepsilon$である．
+(iii) 前半は$h_*\ge H\ge e_i^++\gamma^+$．
+後半は，$\varepsilon$の決め方から$E_g^+-E_g^-+m_g^++m_g^-\le h_*+d_*$なので，手順4の範囲は空でなく，$u_g$はその中にある．
+移項すれば2つの不等式になる．
+(iv) 動かさないセルは，式(\ref{eq:inside})と$h_*\ge h_0$，$d_*\ge d_0$による．
+まとまりは(iii)と$m_g^\pm\ge 0$による．
+(v) 条件のもとで$u_g=\tau-\kappa_g$である．
+(vi) $G$の全体が1つのまとまりで，同じ$u_g$だけ動く．
+\end{shoumei}
+
+\begin{stmt}[伸ばしたまとまりのアキ]{命題}\label{prop:gap}
+手順3で$\varepsilon>0$とし，最大を与えるまとまりを$g$とする．
+手順4の後，このまとまりと行の上端とのアキは$m_g^+$，下端とのアキは$m_g^-$に等しい．
+\end{stmt}
+\begin{shoumei}
+$E_g^+-E_g^-+m_g^++m_g^-=h_*+d_*$なので，手順4の範囲の下端と上端は一致する．
+$u_g$はその値で，$h_*-(E_g^++u_g)=m_g^+$，$d_*+(E_g^-+u_g)=m_g^-$である．
+\end{shoumei}
+
+\begin{stmt}[段落だけで高さの決まる行]{命題}\label{prop:par}
+\texttt{p}列の段落が高さを決める行で，行が$(h_*,d_*)=(h_s,\ d_s-y^-)$であり，まとまりの基準の和文が支柱の中央にある（$\kappa_g=\mm(h_s,d_s)$）とする．
+$y_g^+=0$，$y_g^-=y^-$なら，手順4の$\tau-(y_g^++y_g^-)/2-\kappa_g$は0である．
+はみ出してよい量によらず，まとまりは動かない．
+\end{stmt}
+\begin{shoumei}
+$\mm(h_s,\ d_s-y^-)=\mm(h_s,d_s)+y^-/2$．
+\end{shoumei}
+
+\begin{stmt}[段差]{注意}\label{rem:jump}
+$\gamma^+\le R^+-Z^+$なら，一定の大きさに収まる中身（$e\le Z^+$）は，一定の高さの上端から$\gamma^+$以上離れている．
+このとき，行の高さは，中身の上端について連続に変わる．
+$\gamma^+>R^+-Z^+$なら，中身の上端が$Z^+$を超えた所で，行の高さが$\gamma^+-(R^+-Z^+)$だけ不連続に増える．
+補題\ref{lem:zone}の(ii)により，$\omega=0$で\opt{inksep}を設定しないときは$\gamma^+=\alpha\le R^+-Z^+$で，連続である．
+$\omega>0$で\opt{inksep}を設定しないときは，$\alpha\ge\lambda/2$なら$\omega$だけ不連続に増える．
+段落のない行で連続にするには，$\gamma^+=\max(\alpha,\lambda/2)-\omega$を設定する．
+\end{stmt}
+
+\subsection{例}
+
+\jcmdmeasure{g0}{\jacellmidsetup{tall=false}}{\TabLargeOne}%
+\jcmdmeasure{g1}{\jacellmidsetup{rulesep=halfleading}}{\TabLargeOne}%
+\begin{stmt}[大きい字の行]{例}\label{ex:gap}
+\cs{Large}の和文だけのセル1つの行を考える．
+行のセルが出そろった時点の行（\opt{tall=false}で測る）は，$h_0={}$\jcmdval{g0}{r[1].ht}，$d_0={}$\jcmdval{g0}{r[1].dp}である．
+アキを行間の半分$\alpha=\beta={}$\jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}にすると，$R^+=h_s$，$R^-=d_s$で，一定の大きさは$B={}$\jcmddim{\jacellmidbody}である．
+セルは1つのまとまりで，その大きさは$B_{\text{\cs{Large}}}={}$\jcmddim{\ht\lkanbox+\dp\lkanbox}であり，一定の大きさを上にも下にも超えるので，$m_g^\pm=\gamma^\pm=\alpha$である．
+足りない大きさは$\varepsilon=B_{\text{\cs{Large}}}+2\alpha-(h_0+d_0)={}$\jcmdval{g1}{r[1].tot-D('g0').r[1].tot}で，行の大きさは\jcmdval{g0}{r[1].tot}から\jcmdval{g1}{r[1].tot}になる．
+測ったアキは，上が\jcmdval{g1}{r[1].ht-r[1].c[1].jbt}，下が\jcmdval{g1}{r[1].dp+r[1].c[1].jbb}で，命題\ref{prop:gap}のとおり$\alpha$に等しい．
+\end{stmt}
+%% 命題の式と実測を比べる（sp単位の切り捨てがあるので，余裕を持たせる）
+\jcmdexpect[400]{g1}{r[1].tot}{\dimexpr\ht\lkanbox+\dp\lkanbox+\ht\strutbox+\dp\strutbox-\jacellmidbody\relax}%
+\jcmdexpect[400]{g1}{r[1].ht-r[1].c[1].jbt}{\dimexpr(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{g1}{r[1].dp+r[1].c[1].jbb}{\dimexpr(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+
+\jcmdmeasure{a0}{}{\TabAl}%
+\jcmdmeasure{a1}{\jacellmidsetup{rulesep=halfleading}}{\TabAl}%
+\jcmdmeasure{a2}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{\TabAl}%
+\jcmdmeasure{a3}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{\TabAl}%
+\begin{stmt}[下に出る字のある行]{例}\label{ex:al}
+「和文」のセルと，「gy」のセルが並ぶ行を考える．
+「gy」のインク境界の下端はボディーの下端より下にある．
+アキを設定しないとき，行は高さ\jcmdval{a0}{r[1].ht}，深さ\jcmdval{a0}{r[1].dp}である．
+\begin{itemize}
+  \item $\alpha=\beta=\lambda/2$で，$\omega=0$のとき．
+    まとまりは一定の大きさを下に超える．
+    $m_g^\pm=\gamma^\pm=\lambda/2$で，行は高さ\jcmdval{a1}{r[1].ht}，深さ\jcmdval{a1}{r[1].dp}になる．
+    大きさは\jcmdval{a1}{r[1].tot-D('a0').r[1].tot}だけ増える（手順3で，上と下に半分ずつ足す）．
+  \item さらに$\omega=2\,\mathrm{pt}$にしたとき．
+    まとまりは一定の大きさに収まり，行は高さ\jcmdval{a2}{r[1].ht}，深さ\jcmdval{a2}{r[1].dp}のままである（命題\ref{prop:sep}の(i)）．
+  \item $\omega=0$で，$\gamma^\pm=1\,\mathrm{pt}$にしたとき．
+    まとまりは一定の大きさを下に超えるが，「gy」の下端から1\,pt下は一定の高さの行の中にあり，行は高さ\jcmdval{a3}{r[1].ht}，深さ\jcmdval{a3}{r[1].dp}のままである．
+\end{itemize}
+\end{stmt}
+\jcmdexpect{a2}{r[1].ht}{\ht\strutbox}\jcmdexpect{a2}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{a3}{r[1].ht}{\ht\strutbox}\jcmdexpect{a3}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{a0}{r[1].tot}{\dimexpr\ht\strutbox+\dp\strutbox\relax}%
+
+\jcmdmeasure{f1}{\jacellmidsetup{rulesep=halfleading}}{\TabBox}%
+\jcmdmeasure{f2}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{\TabBox}%
+\jcmdmeasure{f3}{\jacellmidsetup{rulesep=linegap,inksep=1pt}}{\TabBox}%
+\begin{stmt}[箱のある行]{例}\label{ex:fig}
+例\ref{ex:box}の行（箱は高さ20\,pt，深さ3\,pt）で，アキを設定する．
+箱のセルは動かさないセルである．
+\begin{itemize}
+  \item $\alpha=\beta=\lambda/2$のとき．
+    箱は一定の大きさを上にも下にも超えるので，$H=20\,\mathrm{pt}+\gamma^+$，$D=3\,\mathrm{pt}+\gamma^-$で，行は高さ\jcmdval{f1}{r[1].ht}，深さ\jcmdval{f1}{r[1].dp}になる．
+  \item さらに$\gamma^\pm=1\,\mathrm{pt}$にしたとき．
+    箱の下端から1\,pt下は一定の高さの行の中にあり，行は高さ\jcmdval{f2}{r[1].ht}，深さ\jcmdval{f2}{r[1].dp}になる．
+    深さは$d_s$のままである．
+  \item $\alpha=\beta=\lambda$，$\gamma^\pm=1\,\mathrm{pt}$のとき．
+    $R^-=d_s+\lambda/2$で，行は高さ\jcmdval{f3}{r[1].ht}，深さ\jcmdval{f3}{r[1].dp}になる．
+\end{itemize}
+どの場合も，「和文」のボディーの中心は，行の中央にある（差は\jcmdval{f1}{r[1].c[1].diff}，\jcmdval{f2}{r[1].c[1].diff}，\jcmdval{f3}{r[1].c[1].diff}）．
+\end{stmt}
+\jcmdexpect[400]{f1}{r[1].ht}{\dimexpr20pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{f1}{r[1].dp}{\dimexpr3pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect{f2}{r[1].ht}{21pt}\jcmdexpect{f2}{r[1].dp}{\dp\strutbox}%
+\jcmdexpect{f3}{r[1].ht}{21pt}%
+\jcmdexpect[400]{f3}{r[1].dp}{\dimexpr\dp\strutbox+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{f1}{r[1].c[1].diff}{0pt}\jcmdexpect[400]{f3}{r[1].c[1].diff}{0pt}%
+
+\jcmdmeasure{p0}{}{\TabPar}%
+\jcmdmeasure{p1}{\jacellmidsetup{rulesep=halfleading}}{\TabPar}%
+\jcmdmeasure{p2}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{\TabPar}%
+\begin{stmt}[段落のある行]{例}\label{ex:par}
+「和文」のセルと，2行の段落のセル（\texttt{p}列．最終行に「gy」がある）が並ぶ行を考える．
+段落の2行目は，1行目から\jcmddim{\baselineskip}下にあり，$y^-=-{}$\jcmddim{\baselineskip}である．
+アキを設定しないとき，行は高さ\jcmdval{p0}{r[1].ht}，深さ\jcmdval{p0}{r[1].dp}である．
+$\alpha=\beta=\lambda/2$では，$R^-=-y^-+d_s$で，一定の高さの行は，この行と同じである．
+$\omega=0$のとき，段落の最終行の「gy」が一定の大きさを下に超え，行は深さ\jcmdval{p1}{r[1].dp}になる．
+$\omega=2\,\mathrm{pt}$にすると，行は高さ\jcmdval{p2}{r[1].ht}，深さ\jcmdval{p2}{r[1].dp}のままで，「和文」のベースラインも，アキを設定しないときと同じ位置にある（命題\ref{prop:par}）．
+\end{stmt}
+\jcmdexpect{p2}{r[1].ht}{\ht\strutbox}\jcmdexpect{p2}{r[1].dp}{\dimexpr\dp\strutbox+\baselineskip\relax}%
+\jcmdexpect{p0}{r[1].dp}{\dimexpr\dp\strutbox+\baselineskip\relax}%
+\jcmdexpect{p2}{r[1].c[1].base-D('p0').r[1].c[1].base}{0pt}%
+
+\section{行間を基準にするアキ}
+\label{sec:leading}
+
+\begin{stmt}[行間を基準にする値]{定義}\label{def:leading}
+\opt{rulesep}の値\opt{halfleading}は$\alpha=\beta=\lambda/2$，\opt{linegap}は$\alpha=\beta=\lambda$である．
+\end{stmt}
+
+\begin{stmt}[行間の半分]{命題}\label{prop:half}
+$\alpha=\beta=\lambda/2$では，$R^+=y^++h_s$，$R^-=-y^-+d_s$である．
+段落のない行では，一定の高さの行は，支柱だけで高さの決まる行と同じである．
+このとき，地のフォントの和文のボディーと，行の上端，下端とのアキは，どちらも$\lambda/2$である．
+\end{stmt}
+\begin{shoumei}
+$y^+\ge 0$なので，$R^+=\max(h_s,\ y^++h_s)=y^++h_s$．
+下も同様である．
+行の上端は中央から$T_s/2$上，ボディーの上端は中心から$B/2$上にあり，中心は中央にあるので，アキは$T_s/2-B/2=\lambda/2$である．
+下も同じである．
+\end{shoumei}
+
+\begin{stmt}[行間]{命題}\label{prop:linegap}
+$\alpha=\beta=\lambda$では，段落のない行で，一定の高さの行の大きさは$T_s+\lambda=2T_s-B$である．
+この値は行の中身によらない．
+\end{stmt}
+\begin{shoumei}
+$R^++R^-=T_s+2\,(\lambda-\lambda/2)$．
+\end{shoumei}
+
+\jcmdmeasure{l0}{}{\TabOne}\jcmdmeasure{l1}{\jacellmidsetup{rulesep=halfleading}}{\TabOne}%
+\jcmdmeasure{l2}{\jacellmidsetup{rulesep=linegap}}{\TabOne}%
+\jcmdmeasure{l3}{\jacellmidsetup{rulesep=linegap}}{\begin{tabular}{|c|}\hline 123\\\hline\end{tabular}}%
+\begin{stmt}[行間を基準にした行の大きさ]{例}\label{ex:leading}
+例\ref{ex:values}の値では，$\lambda={}$\jcmddim{\ht\strutbox+\dp\strutbox-\jacellmidbody}である．
+「和文」だけのセルの行の大きさを測ると，設定なしで\jcmdval{l0}{r[1].tot}，\opt{halfleading}で\jcmdval{l1}{r[1].tot}，\opt{linegap}で\jcmdval{l2}{r[1].tot}である．
+「123」だけのセルの行も\opt{linegap}で\jcmdval{l3}{r[1].tot}である．
+\end{stmt}
+\jcmdexpect{l1}{r[1].tot}{\dimexpr\ht\strutbox+\dp\strutbox\relax}%
+\jcmdexpect{l2}{r[1].tot}{\dimexpr2\ht\strutbox+2\dp\strutbox-\jacellmidbody\relax}%
+\jcmdexpect{l3}{r[1].tot}{\dimexpr2\ht\strutbox+2\dp\strutbox-\jacellmidbody\relax}%
+
+\begin{stmt}[支柱を大きくする方法]{系}\label{cor:ptex}
+行ごとの中身を調べられないエンジン（(u)\pTeX{}）では，支柱の高さと深さの和を$T_s'=\max\bigl(T_s,\ B+2\max(\alpha,\beta)\bigr)$にして，命題\ref{prop:split}の配分にする．
+$\alpha=\beta$なら，これは一定の高さの行の大きさ$R^++R^-$に等しい（補題\ref{lem:zone}の(iii)）．
+はみ出してよい量と最小距離は使わない．
+\begin{enumerate}
+  \item[(i)] $\alpha=\beta=\lambda/2$では，$B+2\alpha=T_s$で，支柱は変わらない．
+  \item[(ii)] $\alpha=\beta=\lambda$では，$T_s'=2T_s-B$である．
+  \item[(iii)] 表の中の最大のボディーの大きさを$B_{\max}$として，$\alpha=\beta=\lambda/2+(B_{\max}-B)/2$にすると，$T_s'=T_s+B_{\max}-B$で，大きさ$B_{\max}$のボディーを行の中央に置いたときのアキは，$\lambda/2$になる．
+\end{enumerate}
+\end{stmt}
+\begin{shoumei}
+(i)，(ii)は代入すればよい．
+(iii) アキは$(T_s'-B_{\max})/2=(T_s-B)/2$．
+\end{shoumei}
+
+\begin{stmt}[(u)\pTeX{}での値]{例}
+\upLaTeX{}で組むと，\opt{halfleading}で支柱の高さと深さの和は\jcmdata{up.halfleading.total}のまま，\opt{linegap}で\jcmdata{up.linegap.total}になる．
+系\ref{cor:ptex}の(iii)では，\cs{Large}のボディーの大きさ$B_{\max}={}$\jcmdata{up.recipe.maxbody}に対して，$\alpha={}$\jcmdata{up.recipe.rulesep}，$T_s'={}$\jcmdata{up.recipe.total}で，アキは\jcmdata{up.recipe.gap}である．
+\end{stmt}
+
+\section{横罫線のまとまり}
+\label{sec:rule}
+
+\begin{stmt}[まとまり]{定義}\label{def:group}
+太さ$w$の横罫線を$n\ge 1$本，間隔$s$（罫線の端から次の罫線の端まで）で続けて引いたものを，横罫線のまとまりと呼ぶ．
+まとまりの\kyocho{厚さ}は
+\[
+  W_n=n\,w+(n-1)\,s
+\]
+である．
+\end{stmt}
+
+\begin{stmt}[横罫線のまとまり]{命題}\label{prop:rule}
+上の行と下の行の境の位置を$y_0$とし（下向きに測る），まとまりの前と後に，$-W_n/2$のアキを入れる．
+\begin{enumerate}
+  \item[(i)] まとまりが行送り方向に占める長さは，$-W_n/2+W_n-W_n/2=0$である．
+    上の行の深さを$d$，下の行の高さを$h$とすると，2つの行のベースラインの間隔は，$n$によらず$d+h$である．
+  \item[(ii)] $k$本目の罫線の中心は$y_0-W_n/2+(k-1)(w+s)+w/2$にあり，隣り合う罫線の中心の間隔は$w+s$である．
+    これはアキを入れないときと同じである．
+  \item[(iii)] まとまりの上端は$y_0-W_n/2$，下端は$y_0+W_n/2$で，その中央は$y_0$である．
+\end{enumerate}
+アキを入れないときは，2つの行のベースラインの間隔は$d+h+W_n$である．
+\end{stmt}
+\begin{shoumei}
+(i) アキと，罫線と間隔を，上から順に足せばよい．
+(ii) 上端$y_0-W_n/2$から，$k-1$本の罫線と$k-1$個の間隔を過ぎた所が$k$本目の上端で，中心はそこから$w/2$下である．
+(iii) (i)の和の途中の値である．
+\end{shoumei}
+
+\jcmdmeasure{d0}{}{\TabDbl}\jcmdmeasure{d1}{\jacellmidsetup{rulecompensate}}{\TabDbl}%
+\begin{stmt}[二重罫線]{例}\label{ex:rule}
+例\ref{ex:values}の表で，$w={}$\jcmddim{\arrayrulewidth}，$s={}$\jcmddim{\doublerulesep}の二重罫線では，$W_2={}$\jcmddim{2\arrayrulewidth+\doublerulesep}である．
+支柱だけで高さの決まる2つの行のベースラインの間隔を測ると，アキを入れないとき\jcmdval{d0}{pitch[1]}（$T_s+W_2$），入れたとき\jcmdval{d1}{pitch[1]}（$T_s$）である．
+罫線の中心の間隔は，どちらも\jcmdval{d1}{rules[2].mid-rules[1].mid}（$w+s$）である．
+\end{stmt}
+\jcmdexpect{d0}{pitch[1]}{\dimexpr\baselineskip+2\arrayrulewidth+\doublerulesep\relax}%
+\jcmdexpect{d1}{pitch[1]}{\baselineskip}%
+\jcmdexpect{d1}{rules[2].mid-rules[1].mid}{\dimexpr\arrayrulewidth+\doublerulesep\relax}%
+\jcmdexpect{d1}{(rules[1].top+rules[2].bot)/2-r[1].bot}{0pt}%
+
+\begin{stmt}[表の高さ]{系}\label{cor:height}
+すべての横罫線にこのアキを入れた表では，表の高さは，行の大きさの和である．
+どの行も支柱だけで高さが決まるなら，表の高さは，行の数と$T_s$の積である．
+表の上端と下端の罫線は，厚さの半分だけ，表の箱の外に出る．
+\end{stmt}
+
+\section{整数での計算}
+\label{sec:int}
+
+実装は長さをsp（1\,ptの65536分の1）の整数で持つ．
+2で割る所は，\hologo{TeX}の側（$\delta$の計算）では最も近い整数への丸め，Luaの側（行の中央，ボディーの中心，行間の半分）では切り捨てである．
+
+\begin{stmt}[切り捨て]{補題}\label{lem:floor}
+整数$x$について，$2\lfloor x/2\rfloor\le x\le 2\lfloor x/2\rfloor+1$である．
+\end{stmt}
+
+\begin{stmt}[誤差]{系}\label{cor:error}
+命題\ref{prop:center}の(i)と命題\ref{prop:row}の(ii)の「中央にある」は，実装では，ボディーの中心と行の中央との差が1\,sp以下，という意味で成り立つ．
+命題\ref{prop:half}の\opt{halfleading}の値は，$\lfloor\lambda/2\rfloor$である．
+\end{stmt}
+\begin{shoumei}
+目標$\lfloor(h-d)/2\rfloor$と，いまの中心$\lfloor(p-q)/2\rfloor$（に整数のずれを加えたもの）は，それぞれ，切り捨てない値との差が$1/2$以下である．
+動かす量はこの2つの差である．
+\end{shoumei}
+
+背の高い行の判定には，0.01\,pt（655\,sp）の余裕を持たせてある．
+$h_0+d_0\le T_s+0.01\,\mathrm{pt}$の行は支柱だけで高さの決まる行として扱う．
+
+\section{要請ごとに言えること}
+\label{sec:summary}
+
+\ref{sec:req}節の要請のそれぞれについて，言えることと，言えないことをまとめる．
+
+\komidashi{不動（R1）}
+支柱だけで高さの決まる行では，下げた中身が支柱に収まるという条件のもとで成り立つ（命題\ref{prop:center}の(ii)）．
+条件を外れると，行の高さか深さが変わる（注意\ref{rem:outside}）．
+行の処理は，アキが設定されていなければ，行の高さと深さを変えない（命題\ref{prop:row}の(iv)）．
+列の幅は，どの式にも現れない（中身を上下にしか動かさない）．
+支柱の配分を変える方法では，行の大きさは変わらないが，行の上端と下端は，中身に対して動く（命題\ref{prop:split}）．
+
+\komidashi{中央（R2）}
+支柱だけで高さの決まる行の，地のフォントの和文では，成り立つ（命題\ref{prop:center}の(i)，命題\ref{prop:split}）．
+行の処理では，動かす量が範囲に入るときに成り立つ（命題\ref{prop:row}の(ii)，命題\ref{prop:sep}の(v)）．
+範囲に入らないとき（行の高さを決めている中身など）は，成り立たない（例\ref{ex:sum}）．
+\opt{baseline=row}では，$\kappa$を与えたセルのほかのセルについては，主張しない．
+字の大きさの違うセルは中央から外れる．
+
+\komidashi{和欧（R3）}
+成り立つ（命題\ref{prop:center}の(iii)）．
+行の処理でも，セルの中の字と箱を同じ量だけ動かす．
+
+\komidashi{収まり（R4）}
+行の処理で動かした中身については，成り立つ（命題\ref{prop:row}の(i)，命題\ref{prop:sep}の(iv)）．
+マクロの層で下げた中身が支柱からはみ出す場合は，行のほうが大きくなる（注意\ref{rem:outside}）ので，はみ出しは生じない．
+
+\komidashi{行のベースライン（R5）}
+\opt{baseline=row}で，成り立つ（命題\ref{prop:row}の(iii)，命題\ref{prop:sep}の(vi)）．
+\opt{baseline=cell}では求めない．
+
+\komidashi{余白（R6）}
+行の高さと深さは一定の高さ以上になる．
+中身が一定の大きさに収まっていれば，行は一定の高さのままである（命題\ref{prop:sep}の(i)）．
+一定の大きさを超えた中身は，行の端から最小距離以上離れる（同(iii)）．
+行の高さと深さは，動かさないセルについては上と下で別々に，動かすまとまりについては行の大きさとして，条件を満たす最も小さい値である（同(ii)）．
+行を伸ばしたまとまりのアキは最小距離に等しい（命題\ref{prop:gap}）．
+\opt{inksep}が一定の高さと一定の大きさの差より大きいときは，行の高さが中身について不連続に変わる（注意\ref{rem:jump}）．
+段落のあるセルでは，一定の高さと一定の大きさを，段落のいちばん上の行といちばん下の行に当てはめる（定義\ref{def:fixed}）．
+支柱を大きくする方法では，表の全体に一律に効き，はみ出してよい量と最小距離は使わない（系\ref{cor:ptex}）．
+
+\komidashi{行送り（R7）}
+\cs{hline}で引いた横罫線について，成り立つ（命題\ref{prop:rule}）．
+\cs{hline}を使わない罫線（\pkg{booktabs}の罫線，\pkg{longtable}の中の罫線）には，及ばない．
+
+\komidashi{まとめ}
+(R3)，(R4)，(R5)，(R6)，(R7)は，手順の作りから，つねに成り立つ．
+(R1)と(R2)は条件付きで成り立つ．
+(R2)が(R4)や(R5)とぶつかるときは，(R4)と(R5)を先に守る．
+(R6)は(R1)に優先する．
+
+以下の3つの節は定式化と実装のつながりを述べる．
+記号と\hologo{TeX}の概念の対応（\ref{sec:tex}節），Leanによる証明の確認（\ref{sec:lean}節），モデルと実装の照らし合わせ（\ref{sec:check}節）である．
+
+\section{\protect\hologo{TeX}の概念との対応}
+\label{sec:tex}
+
+\begin{jcmcenter}{tab:tex}{記号と，\hologo{TeX}の概念}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.7\linewidth}}
+\toprule
+  記号 & \hologo{TeX}の概念\\\midrule
+  $h_0$，$d_0$（もとの支柱） & \cs{strutbox}の高さと深さ\\
+  $a$，$e$ & \cs{arraystretch}，\cs{extrarowheight}\\
+  $h_s$，$d_s$ & \pkg{array}が表ごとに作る\cs{@arstrutbox}の高さと深さ．各行の先頭のセルに，その写し（\cs{@arstrut}）が入る\\
+  $p$，$q$ & 基準の字（\opt{refchar}）を組んだ\cs{hbox}の高さと深さ．行の処理では，\hologo{LuaTeX}-jaが持つJFMの値（フォントの大きさを掛けたもの）\\
+  $c$，$B$ & \cs{jacellmidcenter}，\cs{jacellmidbody}\\
+  $\delta$ & \cs{jacellmiddelta}．\hologo{LuaTeX}-jaの\texttt{yjabaselineshift}と\texttt{yalbaselineshift}に設定する\\
+  行の高さと深さ$h$，$d$ & \cs{halign}の行の\cs{hbox}の高さと深さ．行のセル（\texttt{unset}）の高さの最大と，深さの最大\\
+  セルの中身を上へ動かす & 字の\texttt{yoffset}に加え，箱の\texttt{shift}から引く\\
+  行を伸ばす & 行の最初のセルの高さと深さを大きくする．行の箱は，その後で\hologo{TeX}が作る\\
+  手順\ref{proc:row}，\ref{proc:sep}を行う時点 & \hologo{LuaTeX}が行を\cs{hbox}に組む直前（\texttt{hpack\_filter}の\texttt{fin\_row}）\\
+  $\alpha$，$\beta$ & \cs{jacellmidabovesep}，\cs{jacellmidbelowsep}\\
+  $\omega$ & \cs{jacellmidoverhang}\\
+  $\gamma^+$，$\gamma^-$ & \cs{jacellmidinksep}（設定したとき）\\
+  段落の行 & セルの中の縦の箱の，先頭と末尾にある横の箱のうち，段落の行（\texttt{line}）と表の行（\texttt{alignment}）\\
+  $w$，$s$ & \cs{arrayrulewidth}，\cs{doublerulesep}\\
+  まとまりの前後のアキ & \cs{noalign}の中の\cs{vskip}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+定義\ref{def:cell}の「動く範囲」はセルの直下の並びから求める．
+箱の中には入らない．
+「測る範囲」は，定義\ref{def:nostrut}に従って，箱の中に入って求める．
+字のノードの高さと深さはインク境界の値なので，和文のボディーはJFMから引く．
+「ベースラインの上にある」は，その字までの箱の\texttt{shift}の和が，0か$-\delta$に等しいことで判定する（数式の中の和文は，1字ずつ箱に包まれ，\hologo{LuaTeX}-jaがその箱を$\delta$だけ下げる）．
+
+自然な箱かどうかは，中身から求めた高さと深さを，箱の高さと深さと比べて判定する．
+求め方は\hologo{LuaTeX}に合わせる．
+字の高さには\texttt{yoffset}を足す．
+字の深さからは，\texttt{yoffset}が正のときだけ，その分を引く．
+字を下げたときの深さは\hologo{LuaTeX}-jaが幅0の罫線で補っている．
+組み終えた表のセル（入れ子の表）は，高さと深さが行の値に置き換わっているので，自然な箱として扱う．
+
+行の高さは支柱の高さとセルの箱の高さの最大である．
+セルの箱の高さは，字の\texttt{yoffset}を含めて求められるので，マクロの層で下げた中身は，式(\ref{eq:inside})を満たす．
+
+\section{Leanによる確認}
+\label{sec:lean}
+
+この文書の命題は，定理証明支援系Lean 4で書き直し，証明が通ることを確かめてある．
+ファイルは配布物の\texttt{lean/Jacellmid.lean}である．
+\texttt{lean/check.sh}で確かめられる（Lean 4とMathlibが要る）．
+
+Leanで確かめているのは，この文書に書いた式が，書いた性質を持つことである．
+式が\texttt{jacellmid.lua}や\hologo{TeX}の動作に合っていることは，Leanの証明では確かめられない．
+それは\ref{sec:check}節の照らし合わせが受け持つ．
+
+\begin{jcmcenter}{tab:lean}{この文書の文と，Leanの定理}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{.3\linewidth}>{\raggedright\arraybackslash}p{.6\linewidth}}
+\toprule
+  この文書の文 & \texttt{Jacellmid.lean}の定理\\\midrule
+  命題\ref{prop:center}（天地中央） & \texttt{center\_after\_shift}，\texttt{row\_unchanged}，\texttt{baseline\_kept}\\
+  系\ref{cor:sign}（$\delta$の符号） & \texttt{deltaA\_zero\_iff}，\texttt{deltaA\_anti}\\
+  命題\ref{prop:split}（支柱の配分） & \texttt{split\_total}，\texttt{split\_mid}\\
+  命題\ref{prop:same}（2つの方法の一致） & \texttt{same\_position}\\
+  補題\ref{lem:range}（動かせる範囲） & \texttt{range\_has\_zero}，\texttt{stays\_inside}，\texttt{clamp\_mem}，\texttt{clamp\_id}\\
+  命題\ref{prop:row}（アキを設定していない行の性質） & (i)は\texttt{stays\_inside}，(ii)は\texttt{reaches\_target}，(iii)は\texttt{baseline\_kept}\\
+  補題\ref{lem:zone}（一定の高さと，一定の大きさ） & \texttt{zone\_is\_body}，\texttt{fixed\_sub\_zone}，\texttt{fixed\_no\_lines}，\texttt{halfleading\_noop}\\
+  命題\ref{prop:sep}（アキを設定した行の性質） & (i)は\texttt{base\_le\_edge}，\texttt{edge\_fixed}，\texttt{margin\_le}，\texttt{zone\_group\_fits}，(ii)は\texttt{edge\_least}，\texttt{size\_least}，\texttt{lack\_nonneg}，(iii)は\texttt{edge\_ok}，\texttt{fits\_after}，\texttt{range\_nonempty}，\texttt{placed\_ok}，(iv)は\texttt{margin\_nonneg}，\texttt{margin\_le\_gamma}，\texttt{placed\_ok}，(v)は\texttt{reaches\_target}，\texttt{half\_mid}，(vi)は\texttt{baseline\_kept}\\
+  命題\ref{prop:gap}（伸ばしたまとまりのアキ） & \texttt{exact\_gap}\\
+  命題\ref{prop:par}（段落だけで高さの決まる行） & \texttt{stack\_target}\\
+  注意\ref{rem:jump}（段差） & \texttt{no\_jump}，\texttt{fixed\_sub\_zone}\\
+  命題\ref{prop:half}，\ref{prop:linegap}（行間） & \texttt{halfleading\_fixed}，\texttt{centered\_gap}，\texttt{linegap\_fixed}，\texttt{linegap\_total}\\
+  系\ref{cor:ptex}（支柱を大きくする方法） & \texttt{halfleading\_noop}，\texttt{linegap\_total}，\texttt{recipe}\\
+  命題\ref{prop:rule}（横罫線のまとまり） & \texttt{group\_zero}，\texttt{rule\_spacing}，\texttt{group\_center}，\texttt{group\_center\_mid}，\texttt{span\_one}\\
+  補題\ref{lem:floor}（切り捨て） & \texttt{floor\_half}\\
+  例\ref{ex:delta}，\ref{ex:sign}，\ref{ex:gap}，\ref{ex:rule}の数値 & 各節の\texttt{example}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+Leanのファイルでは長さを有理数で表している．
+命題\ref{prop:row}と命題\ref{prop:sep}は，手順の全体を1つの関数として書いたものではなく，手順の各段で使う性質を，別々の定理として確かめている．
+手順のつなぎが実装と同じであることは\ref{sec:check}節で確かめる．
+
+\section{モデルと実装の照らし合わせ}
+\label{sec:check}
+
+この文書の式（モデル）が，\texttt{jacellmid.lua}と\hologo{TeX}の動作に合っているかは，組んだ表を測って確かめる．
+\texttt{doc/run.sh theory}が，Leanの確認とあわせて行う．
+
+\komidashi{モデルを別に書いて，実測と比べる}
+\texttt{doc/test/theory-model.lua}は，定義\ref{def:delta}の$\delta$，手順\ref{proc:row}，定義\ref{def:fixed}の量と手順\ref{proc:sep}を，この文書の式から書いたものである．
+\texttt{jacellmid.lua}は読み込まない．
+\texttt{doc/test/09-theory.tex}は，表を実際に組んで，行の高さと深さ，セルごとのベースラインの位置，ボディーの上端を測り，モデルの予測と比べる（許す差は3\,sp）．
+支柱の高さと深さ，$\delta$は，表の中から読み取ってモデルに渡す．
+比べる表は次のとおりである．
+\begin{itemize}
+  \item 支柱だけで高さの決まる行：$a$を0.8から3.0の7通り，$e$を0\,pt，2\,pt，5\,ptの3通り，字の大きさを2通り．
+    $\delta$の式，\pkg{jacellmid}を働かせないときの差が$\delta$に等しいこと，働かせたときの差が0であること，行の高さと深さと表の高さが変わらないこと（命題\ref{prop:center}，系\ref{cor:sign}）．
+    命題\ref{prop:center}の(ii)の条件を外れる組は行の処理のモデルと比べる．
+  \item 背の高い行：箱のセル，深さの大きい箱のセル，大きい字のセル，箱が2つある行を，\opt{baseline}の2通りと\opt{tall=false}で（手順\ref{proc:row}，命題\ref{prop:row}）．
+    アキの設定がない行では，行の高さと深さが変わらないこと．
+  \item 字の大きさの違うセル：既定，\opt{percell}と\opt{baseline}の2通り．
+  \item アキ：寸法5通りと，\opt{abovesep}，\opt{belowsep}，\opt{halfleading}，\opt{linegap}を，和文，大きい字，小さい字，箱のある行で（手順\ref{proc:sep}，命題\ref{prop:sep}，\ref{prop:half}，\ref{prop:linegap}）．
+  \item 動かす量を決めるセルが小さく，後のセルが行の高さを決める行．
+    先頭のセルを行の中央へ寄せる量が，後のセルの収まる範囲に詰められる（手順\ref{proc:sep}の4）．
+  \item 字の大きさの違うセルが並ぶ行で，アキ，はみ出してよい量，最小距離，\opt{percell}を設定したとき．
+  \item はみ出してよい量と最小距離：和文でない字のセル，大きい字のセル，箱のセルについて，\opt{overhang}を設定しないとき，収まる値，超える値にしたとき．
+    \opt{inksep}を，\opt{rulesep}より小さい値，大きい値，\opt{rulesep}なしで設定したとき．
+  \item 段落のセル：\texttt{p}列と\texttt{b}列の，2行と3行の段落．
+    最終行に和文でない字のある段落．
+    箱のセルと並べた行．
+    支柱を持たない段落（\cs{parbox}）．
+  \item 伸ばしたまとまりのアキ：大きい字の行で，測ったアキが最小距離に等しいこと（命題\ref{prop:gap}）．
+  \item 横罫線のまとまり：1本から4本，罫線の太さと間隔を変えて．
+    行の間隔，罫線の中心の間隔，まとまりの中心の位置，表の高さ（命題\ref{prop:rule}，系\ref{cor:height}）．
+\end{itemize}
+モデルは手順の中で場合が分かれる所を通った回数を数える．
+動かさないセルが行を伸ばした，動かすまとまりが行を伸ばした，はみ出してよい量の中に収まった，一定の高さが支柱より大きい，寄せる量を範囲に詰めた，最小距離が余白より大きい，段落のあるセルがある，の7つである．
+どれかが0回なら，照らし合わせは失敗する．
+
+\komidashi{この文書の例を，組むたびに確かめる}
+この文書の例の数値は，文書を組むときに，実際に組んだ表から測って出している．
+命題の式から決まる値（例\ref{ex:delta}の差，例\ref{ex:leading}の行の大きさ，例\ref{ex:rule}の間隔など）は，測った値と比べ，食い違うとログに記録する．
+\texttt{doc/run.sh doc}は記録があると失敗する．
+マニュアル，技術編，タイポグラフィ編の数値も，同じ仕組みで出している．
+
+\komidashi{(u)\pTeX{}}
+命題\ref{prop:split}と系\ref{cor:ptex}は，\texttt{doc/test/07-uptex.tex}が，表の中で\cs{@arstrutbox}を読んで確かめる（配分を変えた支柱の中央がボディーの中心に一致すること，高さと深さの和が変わらないこと，アキを設定したときの和）．
+
+\komidashi{確かめていないこと}
+次のものは照らし合わせの対象にしていない．
+\begin{itemize}
+  \item 測る範囲と動く範囲の求め方（\texttt{jacellmid.lua}がセルの並びから求める値が，定義\ref{def:cell}と定義\ref{def:nostrut}の値であること）のうち，数式，\texttt{disc}，自然な箱の判定，\texttt{m}列，入れ子の表の扱い．
+    比べた表のセルは，1つの大きさの和文，和文でない字，字を含まない箱，\texttt{p}列と\texttt{b}列の段落である．
+    これらは，\texttt{doc/test/06-regress.tex}が，組んだ結果を個別の場合について確かめる．
+  \item 「ベースラインの上にある」の判定（上付きの中の和文を除くこと）．
+    同じく\texttt{06-regress.tex}が確かめる．
+  \item \pkg{longtable}と，数式の中の\texttt{array}．
+    手順は同じであるが，比べた表は\texttt{tabular}だけである．
+  \item 命題\ref{prop:rule}の，\pkg{colortbl}の色付けとの併用．
+\end{itemize}
+
+\end{document}

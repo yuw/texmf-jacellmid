@@ -1,0 +1,81 @@
+% !TEX program = lualatex
+%
+% 08-tagging.tex --- タグ付きPDF（\DocumentMetadata{tagging=on}）との共存
+%
+% run.sh tagging が\JCMMODE を外から与えて3回組む．
+%   0 = jacellmidを読み込まない
+%   1 = 既定
+%   2 = 最小距離あり（rulesep=linegap．罫線の相殺も自動で入る）
+%
+% 見るもの（判定はrun.sh側）．
+%   * 3つのPDFの構造木（Table/TR/TDとテキスト）が一致すること
+%   * veraPDFでPDF/UA-2として通ること
+%
+% jacellmidが動かすのはグリフのyoffset・ボックスのshift・行の高さだけで，
+% ノードの生成・削除も属性の書き換えもしない．したがってタグの構造は
+% 変わらないはずである．罫線は\noalign の中にあり，タグ付けの側が
+% Artifactとして扱う．
+%
+% PDF/UA-2はPDF 2.0とタイトルの表示（pdfdisplaydoctitle）を要求する．
+%
+\DocumentMetadata{tagging=on, lang=ja, pdfstandard=ua-2, pdfversion=2.0}
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage[table]{xcolor}
+\providecommand\JCMMODE{1}
+\ifcase\JCMMODE\relax
+\or \usepackage{jacellmid}\jacellmidaddenv{longtable}
+\or \usepackage{jacellmid}\jacellmidaddenv{longtable}%
+    \jacellmidsetup{rulesep=linegap}
+\fi
+\usepackage{hyperref}
+\hypersetup{pdftitle={jacellmid tagging test},pdfdisplaydoctitle}
+
+\begin{document}
+\section{基本}
+\begin{tabular}{|l|l|}\hline
+  見出しA & 見出しB\\\hline
+  和文 & English\\\hline
+  混植mixed & 漢字\\\hline
+\end{tabular}
+
+\section{行送りを広げる}
+{\renewcommand\arraystretch{2.0}%
+\begin{tabular}{|l|l|}\hline 和文 & English\\\hline\end{tabular}}
+
+\section{背の高い行}
+% 経路B（ノード層）が動く
+\begin{tabular}{|l|l|}\hline
+  和文 & \rule{1pt}{20mm}\\\hline
+  {\Large 大きい和文} & 小さい\\\hline
+\end{tabular}
+
+\section{二重罫線とmulticolumn}
+% 連続する\hline は群としてまとめて組む
+\begin{tabular}{|l|l|}\hline
+  \multicolumn{2}{|c|}{結合したセル}\\\hline\hline
+  和文 & English\\\hline
+\end{tabular}
+
+\section{罫線の色}
+% colortblの色はjacellmidの\hline が引き受ける
+{\arrayrulecolor{red}\doublerulesepcolor{blue}%
+\begin{tabular}{|l|l|}\hline 和文 & English\\\hline\hline 漢字 & Latin\\\hline
+\end{tabular}}
+
+\section{p列と塗り}
+\begin{tabular}{|p{30mm}|l|}\hline
+  \cellcolor{yellow}段落の和文が二行にわたる長さのセル & 短い\\\hline
+\end{tabular}
+
+\section{ハイフン}
+% 明示的な「-」はdiscノードになる．背の高い行で経路Bが中まで動かす
+\begin{tabular}{|l|}\hline {\Large 経路A-1}\\\hline\end{tabular}
+
+\section{longtable}
+\begin{longtable}{|l|l|}\hline
+  和文 & English\\\hline
+  {\Large 大きい} & 小\\\hline
+\end{longtable}
+\end{document}

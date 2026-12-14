@@ -1,0 +1,70 @@
+% !TEX program = lualatex
+%% jacellmid-doc-booktabs.tex：説明書に載せる，booktabsと併用したときの実測値を作る
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%%
+%% 説明書の本体はbooktabsを読み込まない（\toprule などを\hline の上に定義している）ので，
+%% booktabsの表はここで組んで測り，結果をjacellmid-doc-booktabs.datに書き出す．
+%% 説明書はそれを読み込む．./run.sh docが先にこれを組む．
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{jacellmid}
+\directlua{dofile(kpse.find_file("jacellmid-doc.lua", "lua"))}
+\makeatletter
+\newbox\jcmd@box
+\newwrite\jcmd@out
+\immediate\openout\jcmd@out=jacellmid-doc-booktabs.dat
+\newcommand\meas[3]{%
+  \begingroup#2\setbox\jcmd@box\hbox{#3}%
+  \directlua{jcmdoc.analyze(\number\jcmd@box, "#1")}\endgroup}
+\newcommand\putval[3]{%
+  \immediate\write\jcmd@out{\string\jcmdatadef{bt.#1}{\directlua{jcmdoc.raw("#2", "#3", 3, "pt")}}}}
+\newcommand\putdim[2]{%
+  \immediate\write\jcmd@out{\string\jcmdatadef{bt.#1}{\directlua{jcmdoc.rawdim(\number\dimexpr#2\relax, 3, "pt")}}}}
+%% マニュアルに載せる「\hline の上に定義する」書き方そのもの（名前だけ変えてある）
+\newdimen\myNormal \myNormal=\arrayrulewidth
+\newdimen\myHeavy  \myHeavy=.08em
+\newdimen\myLight  \myLight=.05em
+\newdimen\mySep    \mySep=.5ex
+\newcommand\myrule[3]{%
+  \noalign{\vskip#1\global\arrayrulewidth#2}%
+  \hline
+  \noalign{\vskip#3\global\arrayrulewidth\myNormal}}
+\newcommand\mytoprule   {\myrule{0pt}\myHeavy\mySep}
+\newcommand\mymidrule   {\myrule\mySep\myLight\mySep}
+\newcommand\mybottomrule{\myrule\mySep\myHeavy\mySep}
+\makeatother
+\newcommand\tabH{\begin{tabular}{l}\hline 和文\\\hline 和文\\\hline\end{tabular}}
+\newcommand\tabB{\begin{tabular}{l}\toprule 和文\\\midrule 和文\\\bottomrule\end{tabular}}
+\newcommand\tabM{\begin{tabular}{l}\mytoprule 和文\\\mymidrule 和文\\\mybottomrule\end{tabular}}
+\newcommand\tabMM{\begin{tabular}{l}\mytoprule 和文\\\mymidrule\mymidrule 和文\\\mybottomrule\end{tabular}}
+\begin{document}
+\putdim{aboverulesep}{\aboverulesep}
+\putdim{belowrulesep}{\belowrulesep}
+\putdim{lightrulewidth}{\lightrulewidth}
+\putdim{heavyrulewidth}{\heavyrulewidth}
+\putdim{arrayrulewidth}{\arrayrulewidth}
+%% 罫線を挟んだ行送り
+\meas{h0}{}{\tabH}                                  \putval{h.none}{h0}{pitch[1]}
+\meas{h1}{\jacellmidsetup{rulecompensate}}{\tabH}   \putval{h.comp}{h1}{pitch[1]}
+\meas{b0}{}{\tabB}                                  \putval{b.none}{b0}{pitch[1]}
+\meas{b1}{\jacellmidsetup{rulecompensate}}{\tabB}   \putval{b.comp}{b1}{pitch[1]}
+\meas{m0}{}{\tabM}                                  \putval{m.none}{m0}{pitch[1]}
+\meas{m1}{\jacellmidsetup{rulecompensate}}{\tabM}   \putval{m.comp}{m1}{pitch[1]}
+\meas{mm1}{\jacellmidsetup{rulecompensate}}{\tabMM} \putval{mm.comp}{mm1}{pitch[1]}
+%% rulesep=linegapのときの，罫線の端からインク境界まで（2行目の上と下）
+\meas{hg}{\jacellmidsetup{rulesep=linegap}}{\tabH}
+\putval{h.up}{hg}{r[2].ity - rules[2].bot} \putval{h.dn}{hg}{rules[3].top - r[2].iby}
+\meas{bg}{\jacellmidsetup{rulesep=linegap}}{\tabB}
+\putval{b.up}{bg}{r[2].ity - rules[2].bot} \putval{b.dn}{bg}{rules[3].top - r[2].iby}
+\meas{mg}{\jacellmidsetup{rulesep=linegap}}{\tabM}
+\putval{m.up}{mg}{r[2].ity - rules[2].bot} \putval{m.dn}{mg}{rules[3].top - r[2].iby}
+%% 中央そろえ：ボディーの中心と行の中央の差，表の高さ
+\meas{bc}{}{\tabB} \putval{b.diff}{bc}{r[1].c[1].diff}
+\meas{bx}{\jacellmiddisable}{\tabB}
+\putval{b.total.off}{bx}{total} \putval{b.total.on}{bc}{total}
+\makeatletter\immediate\closeout\jcmd@out\makeatother
+booktabsと併用したときの実測値を\texttt{jacellmid-doc-booktabs.dat}に書き出した．
+\end{document}

@@ -1,0 +1,890 @@
+% !TEX program = lualatex
+%
+% 06-regress.tex --- 互換性の自動判定
+%
+% 02-cases.texと同じケースを，jacellmid OFFとONの2回組んで比べる．
+%
+%   GEOM  … グリフを除いた幾何の署名がOFFとONで完全に一致するか．
+%           jacellmidはグリフのyoffsetしか変えないはずなので，
+%           行の高さ・罫線の位置・塗り範囲・列幅はすべて不変でなければならない．
+%           互換性の要件（罫線，塗り，列幅，行の高さが動かないこと）は，これでほぼ機械判定できる．
+%   CELL  … 和文を含むセルの幾何中心とボディーの中心が一致するか．
+%
+% 最後に[CHECK] RESULT: PASS / FAILを出す．run.shがこれでexit codeを決める．
+%
+% ./run.sh depsは次の2つのどちらかを定義して起動する．
+%   \JCMNOLUAUL … lua-ulが入っていない環境をまねる．LuaTeX-jaは
+%                  kpse.find_fileでlua-ulのファイルを探してから読み込むので，
+%                  それを見つからないことにする．LuaTeX-jaより先に仕掛けること
+%   \JCMLUAUL   … 利用者がlua-ulを読み込んだ場合（jacellmidのあとで読み込む）
+% どちらでも，何も定義しないときと[CHECK]行が1文字も違わないことを確かめる．
+\ifdefined\JCMNOLUAUL
+  \directlua{
+    local find = kpse.find_file
+    kpse.find_file = function(name, ...)
+      if name == "pre_append_to_vlist_filter.lua" then return nil end
+      return find(name, ...)
+    end
+  }
+\fi
+\documentclass[a4paper,10pt]{ltjsarticle}
+
+% ./run.sh regress-oldが\JCMOLDARRAY を定義して起動する．
+% そのときはTeX Live 2025相当のarray（v2.6n）に巻き戻して同じ内容を走らせ，
+% 新arrayのときと[CHECK]行が1文字も違わないことを確かめる．
+\ifdefined\JCMOLDARRAY \usepackage{array}[=v2.6]\else \usepackage{array}\fi
+\usepackage{booktabs}
+\usepackage{multirow}
+% 旧arrayを試すときの注意:
+%   TeX Live 2026のlongtable.styはarray 2.7bの内部命令
+%   （\__tbl_hook_use_protected:nV）を使うので，arrayだけv2.6に巻き戻すと
+%   longtableが壊れる．これは**巻き戻しという模擬のほうの限界**であって，
+%   本物のTeX Live 2025ではlongtableも2025版なので問題にならない．
+%   したがって旧arrayのときはlongtableのケースを飛ばす（\JCMNOLT）．
+%   新旧を突き合わせるときは新array側にも\JCMNOLT を付けて条件をそろえること．
+%   飛ばす／飛ばさないでこのファイルの制御フローが変わり，
+%   そのあとの\ltjgetparameter{direction}の値まで変わる（3と11）ため．
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage{jacellmid}
+\ifdefined\JCMLUAUL \usepackage{lua-ul}\fi
+
+\directlua{dofile("probe.lua")}
+
+% このファイルの既存のケースは，セルごとに和文を行の中央へ寄せる
+% 従来の挙動（baseline=cell）を確かめるものである．パッケージの既定は
+% baseline=row（行のベースラインを揃える）に変わったので，ここで明示する．
+% rowの挙動は\Case の中とC-28で確かめる．
+\jacellmidsetup{baseline=cell}
+
+\makeatletter
+% 和文のボディーの中心をLua側に教える
+\AtBeginDocument{%
+  \jacellmidmeasure
+  \directlua{probe.set_ja_center(\number\jacellmidcenter)}%
+}
+
+% #1 = ケース名, #2 = 表を組むコード
+% OFFで組んで署名を覚え，ONで組んで署名を比べ，セルの中心も見る．
+%
+% ONは2通りで組む．
+%   baseline=cell … セルごとに和文を行の中央へ（従来の挙動）．各セルの和文が
+%                    行の中央に来るかをprobe.checkで見る．このファイルの既定
+%   baseline=row  … 行のベースラインを揃える（パッケージの既定）．
+%                    文字を含むセルのベースラインが揃うかを見る
+% どちらも罫線・塗り・列幅は動かないので，GEOMは両方で見る．
+\newcommand\Case[2]{%
+  \directlua{texio.write_nl("[CHECK] ---- #1 ----")}%
+  \begingroup
+    \jacellmiddisable
+    \setbox\z@\hbox{#2}%
+    \directlua{probe.remember("#1", 0)}%
+  \endgroup
+  \begingroup
+    \jacellmidenable
+    \setbox\z@\hbox{#2}%
+    \directlua{probe.compare("#1", 0)}%
+    \directlua{probe.check(0)}%
+  \endgroup
+  \begingroup
+    \jacellmidenable \jacellmidsetup{baseline=row}%
+    \setbox\z@\hbox{#2}%
+    \directlua{probe.compare("#1", 0)}%
+    \directlua{probe.check_rowbaseline(0, "#1")}%
+  \endgroup
+}
+\makeatother
+
+\begin{document}
+
+% どのarrayが効いているかを記録（新旧の照合には使わない）
+\typeout{[INFO] array = \csname ver@array.sty\endcsname}
+% 行を縦リストに積む直前の擬似コールバック（lua-ulのファイルが作る）があるか．
+% jacellmidはこれを使わないので，有無で結果が変わってはいけない
+\typeout{[INFO] pre_append_to_vlist_filter = \directlua{tex.sprint(
+  luatexbase.callbacktypes.pre_append_to_vlist_filter and "yes" or "no")}}
+
+%======================================================================
+\Case{C-01-basic}{%
+  \begin{tabular}{|l|c|r|}\hline
+    左寄せ & 中央 & 右寄せ\\\hline
+    Latin & Mixed混植 & 123 \\\hline
+    深さgy & 和文 & 記号 --- \\\hline
+  \end{tabular}}
+
+%======================================================================
+\Case{C-02-stretch-1.0}{%
+  \renewcommand\arraystretch{1.0}%
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\Case{C-02-stretch-1.58}{%
+  \renewcommand\arraystretch{1.58}%
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\Case{C-02-stretch-3.0}{%
+  \renewcommand\arraystretch{3.0}%
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\Case{C-02-extrarowheight}{%
+  \setlength\extrarowheight{4pt}%
+  \begin{tabular}{|c|c|}\hline 和文 & Latin \\\hline\end{tabular}}
+
+%======================================================================
+\Case{C-03-pmb}{%
+  \begin{tabular}{|p{24mm}|m{24mm}|b{24mm}|}\hline
+    p列．折り返しのある和文の段落がここに入る．
+    & m列．折り返しのある和文の段落がここに入る．
+    & b列．折り返しのある和文の段落がここに入る．\\\hline
+    短い & 短い & 短い\\\hline
+  \end{tabular}}
+
+%======================================================================
+\Case{C-04-multi}{%
+  \begin{tabular}{|c|c|c|}\hline
+    \multicolumn{2}{|c|}{結合セル 和文} & 単独\\\hline
+    \multirow{3}{*}{縦結合 和文} & あ & い\\\cline{2-3}
+     & う & え\\\cline{2-3}
+     & お & か\\\hline
+  \end{tabular}}
+
+%======================================================================
+% 背の高い内容で行が伸びるケース．経路Bの主目的．
+% 和文ラベルは「行ストラットの中心」ではなく「行ボックスの中心」に来るのが正解．
+\Case{C-05-tall}{%
+  \begin{tabular}{|c|c|}\hline
+    和文ラベル & \rule{16mm}{18mm} \\\hline
+    和文ラベル & $\displaystyle\sum_{i=1}^{n}\frac{x_i^2}{y_i}$ \\\hline
+    和文ラベル & 和文\\\hline
+  \end{tabular}}
+
+% 背の高いセル自身に和文が入っている場合（動かすと行からはみ出すので，
+% Lua側で詰めて動かさないのが正解）
+\Case{C-05-tall-ja}{%
+  \begin{tabular}{|c|p{28mm}|}\hline
+    ラベル & 折り返して何行にもなる和文の段落がここに入る．もっと続く．\\\hline
+  \end{tabular}}
+
+%======================================================================
+\Case{C-06-booktabs}{%
+  \begin{tabular}{lcr}\toprule
+    項目 & 分類 & 数量\\\midrule
+    和文の行 & あ & 12 \\
+    Latin row & b & 34 \\\cmidrule(lr){1-2}
+    混植mixed & c & 56 \\\bottomrule
+  \end{tabular}}
+
+%======================================================================
+% 塗り範囲が内容と一緒に動いていないことの本命
+\Case{C-07-colortbl}{%
+  \begin{tabular}{|c|c|}\hline
+    \rowcolor{yellow!30}
+    和文ヘッダ & Latin header \\\hline
+    \cellcolor{cyan!25}和文セル & 通常セル\\\hline
+    和文セル & \cellcolor{magenta!20}和文セル\\\hline
+  \end{tabular}}
+
+%======================================================================
+\Case{C-08-tabularx}{%
+  \begin{tabularx}{80mm}{|X|X|}\hline
+    和文の長い文章がここに入って折り返される．折り返される．
+    & Latin text that wraps here. Wraps here. \\\hline
+    短い & 短い\\\hline
+  \end{tabularx}}
+
+%======================================================================
+\Case{C-09-nested}{%
+  \begin{tabular}{|c|c|}\hline
+    外側 和文 &
+    \begin{tabular}{|c|}\hline 内側 和文\\\hline 内側2行目\\\hline\end{tabular}
+    \\\hline
+  \end{tabular}}
+
+%======================================================================
+\Case{C-10-zw}{%
+  \begin{tabular}{|p{8\zw}|c|}\hline
+    全角8文字幅の列．和文の段落． & 和文\\\hline
+  \end{tabular}}
+
+%======================================================================
+% longtableは\hbox に取れない（改ページ機構を持つ縦組み材料）ので
+% \vbox に入れて署名を取る．array併用時にフックが効くかの確認．
+\ifdefined\JCMNOLT\else
+\directlua{texio.write_nl("[CHECK] ---- C-11-longtable ----")}
+\begingroup
+  \jacellmiddisable
+  \setbox0\vbox{\begin{longtable}{|c|c|c|}
+  \hline 項目 & 和文の説明 & 値\\\hline\endfirsthead
+  \hline 項目 & 和文の説明 & 値\\\hline\endhead
+  \hline\endfoot
+    1 & 和文のセル & 100 \\\hline
+    2 & Latin cell & 200 \\\hline
+    3 & 混植mixedセル & 300 \\\hline
+  \end{longtable}}%
+  \directlua{probe.remember("C-11-longtable", 0)}%
+\endgroup
+\begingroup
+  \jacellmidenable
+  \setbox0\vbox{\begin{longtable}{|c|c|c|}
+  \hline 項目 & 和文の説明 & 値\\\hline\endfirsthead
+  \hline 項目 & 和文の説明 & 値\\\hline\endhead
+  \hline\endfoot
+    1 & 和文のセル & 100 \\\hline
+    2 & Latin cell & 200 \\\hline
+    3 & 混植mixedセル & 300 \\\hline
+  \end{longtable}}%
+  \directlua{probe.compare("C-11-longtable", 0)}%
+  \directlua{probe.check(0)}%
+\endgroup
+\fi
+
+%======================================================================
+% 縦組では何もしないこと．
+% \ltjgetparameter{direction}は横組で4，縦組で3（実測）．
+\directlua{texio.write_nl("[CHECK] ---- C-12-tate (縦組では補正しない) ----")}
+\begingroup
+  \setbox0\vbox{\tate
+    \begin{tabular}{|c|c|}\hline
+      和文 & 縦組
+      % directionの生の値はarrayの世代で変わる（新3/旧11）．
+      % dir_utod = dir_tate + dir_math_mod = 11で「数式モードの中の縦組」を指す．
+      % 旧arrayの\@tabularは$...$で包むので，直前の表がモードの状態を
+      % 変えてしまいこうなる．どちらも4（横組）ではないのでガードの結果は同じ，
+      % つまり組版結果は変わらない．
+      % 突き合わせに使う[CHECK]行には分類だけを出し，生の値は[INFO]に回す．
+      \typeout{[INFO] tate: direction=\ltjgetparameter{direction}}%
+      \typeout{[CHECK] tate: yoko?=\ifnum\ltjgetparameter{direction}=4 yes\else no\fi\space delta=\the\jacellmiddelta}%
+      \directlua{
+        if \number\jacellmiddelta ~= 0 then
+          texio.write_nl("[CHECK] 縦組なのにdeltaが0でない   <-- NG")
+          probe.ng = (probe.ng or 0) + 1
+        else
+          texio.write_nl("[CHECK] 縦組ではdelta=0（ガードが効いている）")
+        end}%
+      \\\hline
+    \end{tabular}}%
+\endgroup
+% 縦組を抜けたら補正が復活することも見る
+\begingroup
+  \setbox0\hbox{\begin{tabular}{|c|}\hline
+    和文
+    \directlua{
+      if \number\jacellmiddelta == 0 then
+        texio.write_nl("[CHECK] 縦組のあと横組でdeltaが0のまま   <-- NG")
+        probe.ng = (probe.ng or 0) + 1
+      else
+        texio.write_nl("[CHECK] 縦組のあとも横組では補正が効く")
+      end}%
+    \\\hline\end{tabular}}%
+\endgroup
+
+%======================================================================
+% 経路Bの対象環境を増やす（envオプション相当）
+%======================================================================
+\jacellmidaddenv{array}
+\jacellmidaddenv{longtable}
+
+% 数式内のarray．背の高い行の和文が行中心に来るか．
+\directlua{texio.write_nl("[CHECK] ---- C-13-array ----")}
+\begingroup
+  \jacellmiddisable
+  \setbox0\hbox{$\begin{array}{cc}
+    和文ラベル & \rule{8mm}{14mm} \\ 和文 & b \end{array}$}%
+  \directlua{probe.remember("C-13-array", 0)}%
+\endgroup
+\begingroup
+  \jacellmidenable
+  \setbox0\hbox{$\begin{array}{cc}
+    和文ラベル & \rule{8mm}{14mm} \\ 和文 & b \end{array}$}%
+  \directlua{probe.compare("C-13-array", 0)}%
+  \directlua{probe.check(0)}%
+\endgroup
+
+% longtable．改ページするので1つのボックスに取れないが，
+% pre_append_to_vlist_filterなら行単位で効く．
+\ifdefined\JCMNOLT\else
+\directlua{texio.write_nl("[CHECK] ---- C-14-longtable-tall ----")}
+\begingroup
+  \jacellmiddisable
+  \setbox0\vbox{\begin{longtable}{|c|c|}
+    \hline 項目 & 値\\\hline\endhead
+    和文ラベル & \rule{8mm}{14mm} \\\hline
+    和文ラベル & 和文\\\hline
+  \end{longtable}}%
+  \directlua{probe.remember("C-14-longtable-tall", 0)}%
+\endgroup
+\begingroup
+  \jacellmidenable
+  \setbox0\vbox{\begin{longtable}{|c|c|}
+    \hline 項目 & 値\\\hline\endhead
+    和文ラベル & \rule{8mm}{14mm} \\\hline
+    和文ラベル & 和文\\\hline
+  \end{longtable}}%
+  \directlua{probe.compare("C-14-longtable-tall", 0)}%
+  \directlua{probe.check(0)}%
+\endgroup
+\fi
+
+% セル内でフォントサイズを変えた場合（percellオプション）．
+% δ は表全体の地のフォントで計算されているので，経路Aだけでは合わない．
+% 行がストラットより高くならないよう，小さくする方向だけで試す
+% （大きくすると行が伸びて「背の高い行」の話になり，論点がずれる）．
+\newcommand\PercellTbl{%
+  \begin{tabular}{|c|c|c|}\hline
+    和文 & {\small 小さい和文} & {\footnotesize もっと小さい和文} \\\hline
+  \end{tabular}}
+
+\directlua{texio.write_nl("[CHECK] ---- C-15-percell-off (経路Aだけ．小さいセルはずれる) ----")}
+\begingroup
+  \setbox0\hbox{\PercellTbl}%
+  % ここでずれるのはpercellを切っているからで，想定どおり．総合判定には数えない
+  \directlua{probe.check(0, nil, false)}%
+\endgroup
+
+\directlua{texio.write_nl("[CHECK] ---- C-16-percell-on ----")}
+\begingroup
+  \jacellmidsetup{percell=true}%
+  \jacellmiddisable
+  \setbox0\hbox{\PercellTbl}%
+  \directlua{probe.remember("C-16-percell", 0)}%
+  \jacellmidenable
+  \setbox0\hbox{\PercellTbl}%
+  \directlua{probe.compare("C-16-percell", 0)}%
+  \directlua{probe.check(0)}%
+\endgroup
+
+%======================================================================
+% C-17: 背の高い行のセルにハイフンがあるとき，ハイフンも一緒に動くこと．
+%
+% 明示的な「-」はLuaTeXでdiscノード（行分割の候補）になり，見えている
+% グリフはトップレベルではなくdiscのreplaceの中にぶら下がる．
+% 経路Bのmove_upがdiscの中を見ないと，前後の文字だけが下がって
+% ハイフンが元の高さに取り残される．
+%
+% probe.checkは中心のずれしか見ないのでこれを拾えない．
+% セル内のグリフのyoffsetがそろっているかを直接見る．
+\directlua{texio.write_nl("[CHECK] ---- C-17-disc-hyphen ----")}
+\begingroup
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    経路A-1 & \rule{5mm}{14mm} \\\hline
+  \end{tabular}}%
+  \directlua{probe.same_yoffset(0, "C-17-disc-hyphen")}%
+\endgroup
+
+%======================================================================
+% C-18: 罫線ぶんの相殺．\hlineをまたいだベースライン間隔が，
+%       罫線がない場合（= \baselineskip）と一致すること．
+%
+% 素の状態では \arrayrulewidth ぶん広い（実測16.0 → 16.4pt）．
+\directlua{texio.write_nl("[CHECK] ---- C-18-rulecomp ----")}
+\begingroup
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0,
+    \number\dimexpr\baselineskip+\arrayrulewidth\relax, "C-18-素（罫線ぶん広い）")}%
+  \jacellmidsetup{rulecompensate=true}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0, \number\baselineskip, "C-18-相殺あり")}%
+  % 罫線がない場合はもともと一致している．相殺を入れても変わらないこと
+  \setbox0\vbox{\begin{tabular}{l}和文\\和文\end{tabular}}%
+  \directlua{probe.expect_gaps(0, \number\baselineskip, "C-18-罫線なし")}%
+\endgroup
+
+%======================================================================
+% C-19: 最小距離．\jacellmidsetup{rulesep=...} を設定したとき，
+%       どの行でも中身と行の端とのアキがその値以上あること．
+%
+% 判定は和文の**インク境界**で測る（実装はボディーで判断しているので，
+% 別の測り方で見ていることになる．インク境界はボディーの内側なので，
+% ボディーで確保できていればインク境界でも必ず満たされる）．
+%
+% 中身の大きさが行ごとに違う表で見る．\Largeの行は素の状態だと
+% アキが2pt程度まで縮む．
+\directlua{texio.write_nl("[CHECK] ---- C-19-rulesep ----")}
+\begingroup
+  \def\SepTbl{\begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline
+    {\Large 和文} & 和文\\\hline
+    {\small 和文} & \rule{5mm}{12mm}\\\hline
+  \end{tabular}}%
+  \jacellmidsetup{rulesep=6pt}%
+  \setbox0\vbox{\SepTbl}%
+  \directlua{probe.expect_clearance(0, \number\dimexpr6pt\relax, "C-19-6pt")}%
+  \jacellmidsetup{rulesep=+2pt}%   8pt になる
+  \setbox0\vbox{\SepTbl}%
+  \directlua{probe.expect_clearance(0, \number\dimexpr8pt\relax, "C-19-+2pt=8pt")}%
+  % 設定を戻すと素に戻ること（LaTeXの既定と同じ）
+  \jacellmidsetup{reset}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0,
+    \number\dimexpr\baselineskip+\arrayrulewidth\relax, "C-19-reset後は素")}%
+\endgroup
+
+%======================================================================
+% C-20: rulesep=halfleading
+%
+% 行間（= 行送り − ボディー）の半分．罫線がないときにボディーと
+% 行の端とのあいだにできるアキそのものなので，
+%
+%   * 普通の行は1ptも変わらない
+%   * 中身が大きい行だけが，普通の行と同じアキになるまで伸びる
+%
+% 基準値はTeX側で (ストラットの総高さ − ボディー)/2 として計算する．
+% 判定はインク境界で行う（インク境界はボディーの内側なので，ボディーで確保できていれば必ず満たす）．
+\directlua{texio.write_nl("[CHECK] ---- C-20-halfleading ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\HalfLeading{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  % 和文だけの表は寸法が変わらないこと．
+  %
+  % 「gy」のような欧文の下降部を入れてはいけない．欧文はインク境界で測るので，
+  % ボディーの下端（1.110pt）より深い g の下降部（2.060pt）があると
+  % その差だけ行が伸びる．仕様どおりだが，ここで見たいのはそれではない．
+  % 下降部のケースは下で別に見る．
+  \def\PlainTbl{\begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline 混植mixed & 記号 --- \\\hline\end{tabular}}%
+  \setbox0\hbox{\PlainTbl}%
+  \directlua{probe.remember("C-20-普通の表は変わらない", 0)}%
+  % 罫線の相殺は切って比べる．あれは罫線の位置を動かすので，
+  % 入れたままだと「行の寸法が変わらない」かどうかが見えない
+  \jacellmidsetup{rulesep=halfleading, rulecompensate=false}%
+  \setbox0\hbox{\PlainTbl}%
+  \directlua{probe.compare("C-20-普通の表は変わらない", 0)}%
+  % 中身が大きい行があっても，全行でアキが確保されること
+  \def\BigTbl{\begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline {\Large 大きい和文} & 和文\\\hline\end{tabular}}%
+  \setbox0\vbox{\BigTbl}%
+  \directlua{probe.expect_clearance(0, \HalfLeading, "C-20-大きい行も確保")}%
+  % \arraystretch にも追随すること
+  \renewcommand\arraystretch{1.5}%
+  \jacellmidmeasure
+  \edef\HalfLeadingB{\number\dimexpr(1.5\baselineskip-\jacellmidbody)/2\relax}%
+  \setbox0\vbox{\BigTbl}%
+  \directlua{probe.expect_clearance(0, \HalfLeadingB, "C-20-arraystretch=1.5")}%
+\endgroup
+
+%======================================================================
+% C-21: 欧文の下降部はインク境界で測るので，ボディーより深いぶん行が伸びること．
+%
+% 中身の範囲は「和文はボディー，それ以外はインク境界」で測る．
+% g の下降部はボディーの下端より深いので，overhangを設定しなければ，
+% 和文だけの行より下に伸びる．overhangを設定したときはC-31で見る．
+\directlua{texio.write_nl("[CHECK] ---- C-21-descender ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  \jacellmidsetup{rulesep=halfleading}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 深さありgy\\\hline\end{tabular}}%
+  \directlua{probe.expect_clearance(0, \HL, "C-21-下降部でも確保")}%
+\endgroup
+
+%======================================================================
+% C-22: rulesep=linegap（行間そのもの）
+%
+% halfleadingが行間の半分で「普通の行は変わらない」のに対し，
+% linegapは行間そのものなので**普通の行も広がる**．
+% 総高さは ボディー + 2*行間 = 2*行送り − ボディー になるはず．
+%
+% leadingという語はDTPでは行送りを指すので，行間の意味では使わない
+% （ドキュメントにもその旨を書いてある）．
+\directlua{texio.write_nl("[CHECK] ---- C-22-linegap ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\LineGap{\number\dimexpr\baselineskip-\jacellmidbody\relax}%
+  \jacellmidsetup{rulesep=linegap}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline {\Large 大きい和文}\\\hline\end{tabular}}%
+  \directlua{probe.expect_clearance(0, \LineGap, "C-22-行間ぶん確保")}%
+  % 普通の行の総高さが ボディー + 2*行間 になること
+  \setbox0\hbox{\begin{tabular}{|l|}\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0,
+    \number\dimexpr\jacellmidbody+2\dimexpr\baselineskip-\jacellmidbody\relax\relax,
+    "C-22-総高さ")}%
+  \jacellmidsetup{reset}%
+\endgroup
+
+% C-23: 遅延評価．\jacellmidsetup の値は書いた場所ではなく，
+%       \begin{tabular} のたびに評価し直されること．
+%
+% .5\baselineskip をその場で代入してしまうと，\small の表でも
+% 大きいほうの値が使われる．ここが遅延評価の要である．
+%
+% あわせて，rulesep=+2pt のような相対指定が表をまたいで
+% 累積しないことも見る（表の初期化で既定に戻してから適用するため）．
+\directlua{texio.write_nl("[CHECK] ---- C-23-遅延評価 ----")}
+% 下限の判定では「小さくなる」ことを見られない（大きいままでも通る）ので，
+% 総高さの等値で見る．最小距離が支配的な表では
+%   総高さ = ボディー + 2*最小距離
+% になる．\baselineskip を評価する場所が変われば，この値が変わる．
+\begingroup
+  \jacellmidsetup{rulesep=.5\baselineskip}%
+  \jacellmidmeasure
+  \setbox0\hbox{\begin{tabular}{|l|}\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0,
+    \number\dimexpr\jacellmidbody+\baselineskip\relax, "C-23-通常サイズ")}%
+  {\small
+    \jacellmidmeasure
+    \setbox0\hbox{\begin{tabular}{|l|}\hline 和文\\\hline\end{tabular}}%
+    \directlua{probe.expect_rowtotal(0,
+      \number\dimexpr\jacellmidbody+\baselineskip\relax,
+      "C-23-smallでは小さくなる")}%
+  }%
+  \jacellmidsetup{reset}%
+\endgroup
+% 相対指定は下限の判定では捕まらない（累積すれば下限は満たしてしまう）ので，
+% 2つの表の幾何が一致することで見る．
+\begingroup
+  \def\LazyTbl{\begin{tabular}{|l|}\hline 和文\\\hline
+    {\Large 大きい和文}\\\hline\end{tabular}}%
+  \jacellmidsetup{rulesep=6pt,rulesep=+2pt}%
+  \setbox0\vbox{\LazyTbl}%
+  \directlua{probe.expect_clearance(0, \number\dimexpr8pt\relax,
+    "C-23-相対指定は8pt")}%
+  \directlua{probe.remember("C-23-相対指定は累積しない", 0)}%
+  \setbox0\vbox{\LazyTbl}%
+  \directlua{probe.compare("C-23-相対指定は累積しない", 0)}%
+  \jacellmidsetup{reset}%
+\endgroup
+
+% C-24: linegapのとき，罫線からボディー境界までが**行間ちょうど**であること．
+%
+% C-22は行の総高さと下限しか見ていない．罫線そのものの位置は見ていないので，
+% ここでruleノードを拾って測る．
+%
+% 既定では罫線ぶんを相殺している（rulecompensate）ので，一致するのは
+% **罫線の中心**から測ったときである．相殺を切れば罫線の端から一致する．
+% 罫線を太くしても中心からの距離は変わらない．
+%
+% 判定はインク境界ではなくボディー境界で行う．インク境界は文字とフォントで
+% 変わるので，指定値と厳密に比べられる量ではない
+% （実測では和文のインクがボディーの内側に0.37pt ほど入るぶん広く出る）．
+\directlua{texio.write_nl("[CHECK] ---- C-24-罫線からの距離 ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\LG{\number\dimexpr\baselineskip-\jacellmidbody\relax}%
+  \def\GapTbl{\begin{tabular}{|l|}\hline 和文漢字\\\hline
+    和文漢字\\\hline\end{tabular}}%
+  \jacellmidsetup{rulesep=linegap}%
+  \setbox0\vbox{\GapTbl}%
+  \directlua{probe.expect_rulegap(0, \LG, "C-24-罫線の中心から行間")}%
+  % 罫線を太くしても中心からの距離は変わらない
+  \begingroup
+    \setlength\arrayrulewidth{2pt}%
+    \setbox0\vbox{\GapTbl}%
+    \directlua{probe.expect_rulegap(0, \LG, "C-24-太い罫線でも同じ")}%
+  \endgroup
+  % 相殺を切ると，罫線の端から一致する
+  \jacellmidsetup{rulesep=linegap,rulecompensate=false}%
+  \setbox0\vbox{\GapTbl}%
+  \directlua{probe.expect_rulegap(0, \LG, "C-24-相殺なしなら端から", true)}%
+  \jacellmidsetup{reset}%
+\endgroup
+
+% C-25: 連続する\hline（二重罫線）
+%
+% arrayは2本目の\hline の前に\doublerulesep のアキを入れる．
+% 1本ずつ相殺してもこのアキが残り，行送りがずれていた
+% （16.000pt → 18.000pt．3本なら20.000pt）．
+%
+% 続く\hline を読み切って**群**として組み，群の総厚み
+%   T = n*\arrayrulewidth + (n-1)*\doublerulesep
+% を上下に半分ずつ食わせる．見るのは3つ．
+%   * 行送りが罫線なしと一致すること
+%   * 罫線どうしの間隔が\doublerulesep のまま保たれていること
+%   * 群の中心が行の境界に来ていること（対称に配置されたか）
+\directlua{texio.write_nl("[CHECK] ---- C-25-二重罫線 ----")}
+\begingroup
+  \jacellmidsetup{rulecompensate}%
+  \edef\BS{\number\dimexpr\baselineskip\relax}%
+  \edef\DRS{\number\dimexpr\doublerulesep\relax}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0, \BS, "C-25-1本")}%
+  \directlua{probe.expect_dblrule(0, 1, 0, "C-25-1本の配置")}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline\hline
+    和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0, \BS, "C-25-2本")}%
+  \directlua{probe.expect_dblrule(0, 2, \DRS, "C-25-2本の配置")}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline\hline\hline
+    和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_gaps(0, \BS, "C-25-3本")}%
+  \directlua{probe.expect_dblrule(0, 3, \DRS, "C-25-3本の配置")}%
+  \jacellmidsetup{reset}%
+\endgroup
+% 相殺を切れば\LaTeX の素と1ptも変わらないこと
+\begingroup
+  \def\DblTbl{\begin{tabular}{|l|}\hline 和文\\\hline\hline
+    和文\\\hline\end{tabular}}%
+  \jacellmiddisable
+  \setbox0\vbox{\DblTbl}%
+  \directlua{probe.remember("C-25-相殺なしは素のまま", 0)}%
+  \jacellmidenable
+  \jacellmidsetup{rulecompensate=false}%
+  \setbox0\vbox{\DblTbl}%
+  \directlua{probe.compare("C-25-相殺なしは素のまま", 0)}%
+  \jacellmidsetup{reset}%
+\endgroup
+
+% C-26: colortblの罫線の色
+%
+% colortblは\hline を再定義して，罫線を\arrayrulecolor の色で，
+% 二重罫線のあいだを\doublerulesepcolor の色で塗る．
+% jacellmidは\hline を置き換えるので，この2つを引き受けないと色が失われる．
+% 引き受けないと，横罫線だけ黒になり，あいだの塗りも消える（縦罫線は赤のまま）．
+%
+% OFFとONを比べるだけでは捕まらない．\jacellmiddisable でも\hline は
+% jacellmidのものが使われるからである．期待値と直接比べる．
+\directlua{texio.write_nl("[CHECK] ---- C-26-罫線の色 ----")}
+\begingroup
+  \arrayrulecolor{red}\doublerulesepcolor{blue}%
+  \def\ColTbl{\begin{tabular}{|l|}\hline 和文\\\hline\hline 和文\\\hline\end{tabular}}%
+  \setbox0\vbox{\ColTbl}%
+  \directlua{probe.expect_rulecolors(0, "赤,赤,青,赤,赤", "C-26-既定")}%
+  % 相殺を入れても色は変わらない（群としてまとめて組む経路を通る）
+  \jacellmidsetup{rulecompensate}%
+  \setbox0\vbox{\ColTbl}%
+  \directlua{probe.expect_rulecolors(0, "赤,赤,青,赤,赤", "C-26-相殺あり")}%
+  \jacellmidsetup{reset}%
+  % \doublerulesepcolor を指定しなければ，あいだは塗らない
+  \makeatletter\global\let\CT@drsc@\relax\makeatother
+  \setbox0\vbox{\ColTbl}%
+  \directlua{probe.expect_rulecolors(0, "赤,赤,赤,赤", "C-26-あいだは塗らない")}%
+\endgroup
+\arrayrulecolor{black}%
+
+% C-27: 1行でも背の高い数式（分数・積分・総和）と最小距離
+%
+% 指定なしでは，数式そのものが行の高さを決めるので行の端に接する．
+% rulesep=halfleading を指定すると次のようになる．ドキュメントの
+% 「大きい数式が入る場合」に書いたことを固定している．
+%   分数 … 上下とも指定値ちょうど
+%   積分 … 近いほう（下）だけ指定値．行は上下に同じだけ伸ばすので，
+%           余裕のあった上はそのぶん多く空く
+%   総和 … 上下とも指定値より \fontdimen13\textfont3 だけ多い．
+%           ボックス（数式）は中に入らず外形で測るが，総和の上下限の外側には
+%           TeXがこの余白を入れるので，外形がインク境界より外に出る
+%
+% 測り方を変えて総和もインク境界で測るようにしたら，この判定が落ちる．
+% そのときはドキュメントの記述もあわせて直すこと．
+\directlua{texio.write_nl("[CHECK] ---- C-27-大きい数式 ----")}
+\begingroup
+  \def\MathTbl{\begin{tabular}{|c|c|}\hline
+    分数 & $\displaystyle\frac{1}{1+x^2}$ \\\hline
+    積分 & $\displaystyle\int_0^\infty e^{-x^2}\,dx$ \\\hline
+    総和 & $\displaystyle\sum_{k=1}^{n} k^2$ \\\hline
+  \end{tabular}}%
+  \jacellmidmeasure
+  \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  \setbox0\vbox{\MathTbl}%
+  % \fontdimen は数式を組んだあとで読む（数式モードに入る前は0のことがある）
+  \edef\BOS{\number\fontdimen13\textfont3}%
+  \directlua{probe.expect_inkgap(0, 1, 0, 0, "C-27-指定なしの分数は接している")}%
+  \jacellmidsetup{rulesep=halfleading}%
+  \setbox0\vbox{\MathTbl}%
+  \directlua{probe.expect_inkgap(0, 1, \HL, \HL, "C-27-分数はちょうど")}%
+  \directlua{probe.expect_inkgap(0, 2, nil, \HL, "C-27-積分は下がちょうど")}%
+  \directlua{probe.expect_inkgap(0, 3, \HL+\BOS, \HL+\BOS,
+    "C-27-総和は上下限の余白ぶん多い")}%
+  \jacellmidsetup{reset}%
+\endgroup
+
+% C-28: 行のベースラインを揃える（baseline=row．パッケージの既定）
+%
+% ノード層は，文字を含むセルをすべて同じ量だけ動かす．行の中のセルの
+% ベースラインが揃う．このファイルの既定はcellにしてあるので，ここではrowを明示する．
+%
+% (1) 引用番号の上付きに全角の閉じ括弧「）」が入るセル．
+%     この小さく持ち上げられた括弧を「セルの最初の和文」として基準にすると，
+%     セル全体が下がる（2.575pt）．rowでもcellでも揃うこと
+% (2) \rule と和文ラベルの背の高い行．\rule は文字を持たないので揃える対象に
+%     入らず，rowでもラベルは行の中央に来ること
+% (3) 背の高い数式と和文ラベル．数式が行を決めているので動けず，ラベルは
+%     数式のベースラインに揃うこと（cellならラベルだけ中央へ動いて揃わない）
+% (4) percellで小さいセルがある行．rowでは小さいセルも同じ量だけ動くので揃うこと
+\directlua{texio.write_nl("[CHECK] ---- C-28-行のベースライン ----")}
+\begingroup
+  \def\SupTbl{\begin{tabular}{c|l}\hline
+    MLP & 任意 \\
+    Transformer\textsuperscript{8）} & 時系列データ \\\hline
+  \end{tabular}}%
+  \jacellmidsetup{percell,baseline=row}%
+  \setbox0\vbox{\SupTbl}%
+  \directlua{probe.check_rowbaseline(0, "C-28-上付きの全角括弧（row）")}%
+  % rowは行全体を同じ量だけ動かすので，上付きの括弧を基準にしてしまっても
+  % ベースラインは揃ってしまう．和文が中央からずれることで見る
+  \directlua{probe.check(0)}%
+  \jacellmidsetup{baseline=cell}%
+  \setbox0\vbox{\SupTbl}%
+  \directlua{probe.check_rowbaseline(0, "C-28-上付きの全角括弧（cell）")}%
+\endgroup
+\begingroup
+  \jacellmidsetup{baseline=row}%
+  \setbox0\hbox{\begin{tabular}{|c|c|}\hline
+    和文ラベル & \rule{16mm}{18mm} \\\hline\end{tabular}}%
+  \directlua{probe.check(0)}%
+\endgroup
+\begingroup
+  \jacellmidsetup{baseline=row}%
+  \setbox0\hbox{\begin{tabular}{|c|c|}\hline
+    和文ラベル & $\displaystyle\frac{a+b}{c+d}+e$ \\\hline\end{tabular}}%
+  \directlua{probe.check_rowbaseline(0, "C-28-背の高い数式（row）")}%
+\endgroup
+\begingroup
+  \jacellmidsetup{percell,baseline=row}%
+  \setbox0\hbox{\PercellTbl}%
+  \directlua{probe.check_rowbaseline(0, "C-28-percellの小さいセル（row）")}%
+\endgroup
+
+%======================================================================
+% C-29: 段落のセルは，横罫線とのアキを設定しても伸びないこと．
+%
+% arrayはp / m / b列のセルを箱に組み，その箱の中に支柱を入れる．箱を外形のまま
+% 測ると，支柱いっぱいの大きさに見えて，行がrulesepの2倍だけ伸びる．
+% 支柱を除いて測っていれば，c列の和文と同じ扱いになる．
+\directlua{texio.write_nl("[CHECK] ---- C-29-段落のセル ----")}
+\begingroup
+  \def\ParTbl{\begin{tabular}{|c|p{6\zw}|m{6\zw}|b{6\zw}|}\hline
+    和文 & 和文 & 和文 & 和文\\\hline
+    和文 & 和文和文和文和文和文和文和文和文 & 和文 & 和文\\\hline
+    和文 & \parbox[t]{5\zw}{\strut 和文\strut} & \mbox{\strut 和文}
+         & \begin{tabular}{c}和文\\和文\end{tabular}\\\hline
+    \end{tabular}}%
+  \setbox0\hbox{\ParTbl}%
+  \directlua{probe.remember("C-29-段落のセルは伸びない", 0)}%
+  \jacellmidsetup{rulesep=halfleading, rulecompensate=false}%
+  \setbox0\hbox{\ParTbl}%
+  \directlua{probe.compare("C-29-段落のセルは伸びない", 0)}%
+  \setbox0\hbox{\begin{tabularx}{12\zw}{|c|X|}\hline 和文 & 和文\\\hline\end{tabularx}}%
+  \directlua{probe.expect_rowtotal(0, \number\baselineskip, "C-29-X列")}%
+  % 支柱を持たない段落（\parbox）には，支柱の高さを与えないこと．
+  % rulesepが行間の半分より小さいとき，最終行のボディーの下端からrulesepの所までになる
+  \begingroup
+    \jacellmidmeasure
+    \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+    \jacellmidsetup{rulesep=1pt, rulecompensate=false}%
+    \setbox0\hbox{\begin{tabular}{|c|l|}\hline 和文 & \parbox[t]{6\zw}{和文和文和文和文和文}\\\hline\end{tabular}}%
+    \directlua{probe.expect_rowhd(0, 1, \number\ht\strutbox,
+      \number\dimexpr\baselineskip+\dp\strutbox-\HL sp+1pt\relax, "C-29-支柱のない段落")}%
+  \endgroup
+  % linegapでは，段落のセルの行もc列の行と同じだけ伸びること
+  \jacellmidsetup{rulesep=linegap, rulecompensate=false}%
+  \jacellmidmeasure
+  \setbox0\hbox{\begin{tabular}{|c|p{6\zw}|}\hline 和文 & 和文\\\hline 和文 & 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0,
+    \number\dimexpr2\baselineskip-\jacellmidbody\relax, "C-29-linegapのp列")}%
+\endgroup
+
+%======================================================================
+% C-30: 行は，必要なだけ伸びること．
+%
+% 中身が一定の大きさ（指定がなければ地のボディー）を超えたときは，超えた側だけを，
+% 中身から最小距離のところまで伸ばす．文字のあるセルは行の中央へ寄せるので，
+% 寄せれば収まるなら伸ばさない．
+\directlua{texio.write_nl("[CHECK] ---- C-30-必要なだけ ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  \jacellmidsetup{rulesep=halfleading, rulecompensate=false}%
+  % 欧文の下降部：下だけが，ボディーより深いぶん伸びる
+  \setbox2\hbox{g}%
+  \setbox0\hbox{\begin{tabular}{|l|}\hline g\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\ht\strutbox,
+    \number\dimexpr\dp2+\jacellmidcenter-(\ht\strutbox-\dp\strutbox)/2+\HL sp\relax,
+    "C-30-下降部は下だけ")}%
+  % 文字のないセル（図）：上だけが伸びる
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr30pt+\HL sp\relax,
+    \number\dp\strutbox, "C-30-図は上だけ")}%
+  % 寄せれば収まる：大きい和文は，行の中央へ寄せると1ptのアキが取れるので，行は伸びない
+  \def\BigTbl{\begin{tabular}{|l|}\hline {\Large 大}\\\hline\end{tabular}}%
+  \jacellmidsetup{reset}%
+  \setbox0\vbox{\BigTbl}%
+  \directlua{probe.remember("C-30-寄せれば収まる", 0)}%
+  \jacellmidsetup{rulesep=1pt, rulecompensate=false}%
+  \setbox0\vbox{\BigTbl}%
+  \directlua{probe.compare("C-30-寄せれば収まる", 0)}%
+  \directlua{probe.expect_clearance(0, \number\dimexpr1pt\relax, "C-30-寄せたあとのアキ")}%
+  % 数字だけの行も，和文の行と同じ高さになること（一定の高さは中身によらない）
+  \jacellmidsetup{rulesep=linegap, rulecompensate=false}%
+  \setbox0\hbox{\begin{tabular}{|l|}\hline 和文\\\hline 123\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0,
+    \number\dimexpr2\baselineskip-\jacellmidbody\relax, "C-30-数字だけの行")}%
+\endgroup
+
+%======================================================================
+% C-31: overhang（地のボディーからはみ出してよい量）
+%
+% インク境界がこの範囲に収まっている行は，一定の高さのままになる．
+% 超えた行は，中身から最小距離（指定がなければrulesep）のところまで伸びる．
+\directlua{texio.write_nl("[CHECK] ---- C-31-overhang ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  \jacellmidsetup{rulesep=halfleading, overhang=.2\zw, rulecompensate=false}%
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    和文 & 和文\\\hline 深さありgy & (括弧)\\\hline $T_c$ & $x_g$\\\hline
+    和文\textsuperscript{1)} & 1.000pt\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0, \number\baselineskip, "C-31-字と添え字の行は一定")}%
+  % 段落の最終行の下降部も同じ（アキを設定しないときと，行の寸法が変わらない）
+  \def\ParTbl{\begin{tabular}{|c|p{6\zw}|}\hline
+    和文 & 和文和文和文和文和文typography\\\hline\end{tabular}}%
+  \begingroup
+    \jacellmidsetup{reset}%
+    \setbox0\hbox{\ParTbl}%
+    \directlua{probe.remember("C-31-段落の最終行", 0)}%
+  \endgroup
+  \setbox0\hbox{\ParTbl}%
+  \directlua{probe.compare("C-31-段落の最終行", 0)}%
+  % このとき，中身も動かないこと．段落だけで高さの決まる行では，段落の行のまとまりが
+  % すでに行の中央にある．基準の和文（1行目）を行の中央へ寄せようとすると，
+  % はみ出してよい量のぶんだけ，行の全体が下へ寄ってしまう
+  \begingroup
+    \jacellmidsetup{baseline=row}%
+    \setbox0\hbox{\ParTbl}%
+    \directlua{probe.expect_yoffset(0, 1,
+      -\number\dimexpr\jacellmidcenter-(\ht\strutbox-\dp\strutbox)/2\relax,
+      "C-31-段落のある行は動かない")}%
+  \endgroup
+  % 超えたものには，rulesepと同じ距離を取る
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr30pt+\HL sp\relax,
+    \number\dp\strutbox, "C-31-超えた図")}%
+  % 地の字と大きい字が並ぶ行．まとまりは一定の大きさを上にだけ超えるが，大きい字の下にも
+  % rulesepと同じ距離が要る（超える側だけに取ると，大きい字が行の中央から外れる）
+  \begingroup
+    \jacellmidsetup{baseline=row}%
+    \setbox0\vbox{\begin{tabular}{|l|l|l|}\hline 和文 & {\Large 大} & 和文\\\hline\end{tabular}}%
+    \directlua{probe.expect_clearance(0, \HL, "C-31-地の字と大きい字の行")}%
+  \endgroup
+  % resetで0に戻ること
+  \jacellmidsetup{reset}%
+  \jacellmidsetup{rulesep=halfleading, rulecompensate=false}%
+  \setbox2\hbox{g}%
+  \setbox0\hbox{\begin{tabular}{|l|}\hline g\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\ht\strutbox,
+    \number\dimexpr\dp2+\jacellmidcenter-(\ht\strutbox-\dp\strutbox)/2+\HL sp\relax,
+    "C-31-resetで戻る")}%
+\endgroup
+
+%======================================================================
+% C-32: inksep（一定の大きさを超えた中身と，行の端との最小距離）
+\directlua{texio.write_nl("[CHECK] ---- C-32-inksep ----")}
+\begingroup
+  \jacellmidmeasure
+  \edef\HL{\number\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  % rulesepは一定の高さを決め，inksepは超えた中身からの距離を決める
+  \jacellmidsetup{rulesep=linegap, inksep=1pt, rulecompensate=false}%
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr31pt\relax,
+    \number\dimexpr\dp\strutbox+\HL sp\relax, "C-32-図は1pt，下は一定の高さ")}%
+  \setbox0\hbox{\begin{tabular}{|l|}\hline 和文\\\hline gy(括弧)\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0,
+    \number\dimexpr2\baselineskip-\jacellmidbody\relax, "C-32-字の行は一定")}%
+  % inksepだけを指定したときは，一定の高さは支柱のまま
+  \jacellmidsetup{reset}%
+  \jacellmidsetup{inksep=1pt, rulecompensate=false}%
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文gy & (括弧)\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowtotal(0, \number\baselineskip, "C-32-inksepだけ")}%
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr31pt\relax,
+    \number\dp\strutbox, "C-32-inksepだけの図")}%
+\endgroup
+
+\directlua{probe.finish()}
+
+x
+\end{document}

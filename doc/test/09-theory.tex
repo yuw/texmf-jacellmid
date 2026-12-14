@@ -1,0 +1,329 @@
+% !TEX program = lualatex
+%
+% 09-theory.tex --- 数学的理論編（jacellmid-theory-ja.tex）のモデルと，実装の照らし合わせ
+%
+%   ./run.sh theory
+%
+% モデル（theory-model.lua．命題の式を，実装とは独立に書いたもの）の予測と，
+% 組んだ表の実測（jacellmid-doc.luaで測る）を比べる．
+% 最後に[THEORY] RESULT: PASS / FAILを出す．
+%
+% クラスはほかのテストと同じltjsarticleにしてある（説明書はjlreq）．
+% モデルはクラスによらないので，説明書と違う値で確かめることになる．
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\usepackage{jacellmid}
+\directlua{
+  dofile("../latex/jacellmid/jacellmid-doc.lua")
+  dofile("theory-model.lua")
+}
+\makeatletter
+\newbox\T@box
+\newdimen\T@hs \newdimen\T@ds \newdimen\T@delta \newdimen\T@p \newdimen\T@q
+% 表の中で，支柱と動かす量を読む（1列目の先頭に置く）
+\newcommand\TRead{%
+  \global\T@hs\ht\@arstrutbox \global\T@ds\dp\@arstrutbox
+  \global\T@delta\jacellmiddelta}
+% ボディーとインク境界を覚える：\TDefJA{名前}{大きさの命令}{文字列}
+\newcommand\TDefJA[3]{%
+  \begingroup #2%
+    \setbox\T@box\hbox{漢}\T@p\ht\T@box \T@q\dp\T@box
+    \setbox\T@box\hbox{#3}%
+    \directlua{theory.defja("#1", \number\T@p, \number\T@q, \number\T@box)}%
+  \endgroup}
+% 1行の表：\TRow{名前}{設定}{モデルの設定（Luaの表の中身）}{モデルのセル}{表のセル}
+\newcommand\TRow[5]{%
+  \begingroup #2%
+    \setbox\T@box\hbox{漢}\T@p\ht\T@box \T@q\dp\T@box
+    \setbox\T@box\hbox{\begin{tabular}{|>{\TRead}l|l|l|l|}\hline #5\\\hline\end{tabular}}%
+    \directlua{
+      jcmdoc.analyze(\number\T@box, "#1")
+      theory.case("#1", { hs = \number\T@hs, ds = \number\T@ds, deltatex = \number\T@delta,
+                          p = \number\T@p, q = \number\T@q, #3 }, { #4 })
+    }%
+  \endgroup}
+% 和文でない字のインク境界を覚える：\TDefAL{名前}{大きさの命令}{文字列}
+\newcommand\TDefAL[3]{%
+  \begingroup #2%
+    \setbox\T@box\hbox{#3}%
+    \directlua{theory.defal("#1", \number\T@box)}%
+  \endgroup}
+% 2列目がp列（\TRowB はb列）の1行の表：\TRowP{名前}{設定}{モデルの設定}{モデルのセル}{表のセル}
+\newcommand\TRowP{\def\T@pre{|>{\TRead}l|p{4\zw}|l|}\T@RowPar}
+\newcommand\TRowB{\def\T@pre{|>{\TRead}l|b{4\zw}|l|}\T@RowPar}
+\newcommand\T@begintab[1]{\begin{tabular}{#1}}
+\newcommand\T@RowPar[5]{%
+  \begingroup #2%
+    \setbox\T@box\hbox{漢}\T@p\ht\T@box \T@q\dp\T@box
+    \setbox\T@box\hbox{\expandafter\T@begintab\expandafter{\T@pre}\hline #5\\\hline\end{tabular}}%
+    \directlua{
+      jcmdoc.analyze(\number\T@box, "#1")
+      theory.case("#1", { hs = \number\T@hs, ds = \number\T@ds, deltatex = \number\T@delta,
+                          p = \number\T@p, q = \number\T@q, #3 }, { #4 })
+    }%
+  \endgroup}
+% 1つのセルの表を，無効と有効で組む：ボディーの中心と行の中央との差，表の高さ．
+% 中身が支柱に収まるとき（命題の条件を満たすとき）は，行の大きさが支柱のままで，
+% 差が0になることを見る．収まらないときは，行の処理のモデルと比べる
+\newcommand\TDelta[2]{%
+  \begingroup #2%
+    \setbox\T@box\hbox{漢}\T@p\ht\T@box \T@q\dp\T@box
+    \setbox\T@box\hbox{和文}%
+    \directlua{theory.defja("cur", \number\T@p, \number\T@q, \number\T@box)}%
+    \begingroup\jacellmiddisable
+      \setbox\T@box\hbox{\begin{tabular}{|>{\TRead}l|}\hline 和文\\\hline\end{tabular}}%
+      \directlua{jcmdoc.analyze(\number\T@box, "#1-off")}%
+    \endgroup
+    \setbox\T@box\hbox{\begin{tabular}{|>{\TRead}l|}\hline 和文\\\hline\end{tabular}}%
+    \directlua{
+      jcmdoc.analyze(\number\T@box, "#1")
+      local off, on = jcmdoc.data["#1-off"], jcmdoc.data["#1"]
+      local p, q, hs, ds = \number\T@p, \number\T@q, \number\T@hs, \number\T@ds
+      local dm = theory.delta(p, q, hs, ds)
+      local h0, d0 = math.max(hs, p), math.max(ds, q)
+      theory.expect("#1 無効のときの差", off.r[1].c[1].diff, (p - q) / 2 - (h0 - d0) / 2, 2)
+      if p <= hs and q <= ds and p - dm <= hs and q + dm <= ds then
+        theory.inside = (theory.inside or 0) + 1
+        theory.expect("#1 無効のときの差（δ）", off.r[1].c[1].diff, dm, 2)
+        theory.expect("#1 有効のときの差", on.r[1].c[1].diff, 0, 2)
+        theory.expect("#1 表の高さ", on.total, off.total, 0)
+        theory.expect("#1 行の高さ", on.r[1].ht, hs, 0)
+        theory.expect("#1 行の深さ", on.r[1].dp, ds, 0)
+      else
+        theory.outside = (theory.outside or 0) + 1
+        texio.write_nl("[THEORY] #1：中身が支柱に収まらない（行の処理のモデルと比べる）")
+      end
+      theory.case("#1", { hs = hs, ds = ds, deltatex = \number\T@delta, p = p, q = q },
+                  { theory.ja.cur })
+    }%
+  \endgroup}
+% 横罫線のまとまり：\TRule{名前}{設定}{本数}{罫線}
+\newcommand\TRule[4]{%
+  \begingroup #2%
+    \begingroup
+      \setbox\T@box\hbox{\begin{tabular}{l}和文\\#4 和文\end{tabular}}%
+      \directlua{jcmdoc.analyze(\number\T@box, "#1-off")}%
+    \endgroup
+    \jacellmidsetup{rulecompensate}%
+    \setbox\T@box\hbox{\begin{tabular}{l}和文\\#4 和文\end{tabular}}%
+    \directlua{
+      jcmdoc.analyze(\number\T@box, "#1-on")
+      local off, on = jcmdoc.data["#1-off"], jcmdoc.data["#1-on"]
+      local n, w, s = #3, \number\arrayrulewidth, \number\doublerulesep
+      local T = n * w + (n - 1) * s
+      theory.expect("#1 罫線の本数", 65536 * n, 65536 * \string##on.rules, 0)
+      theory.expect("#1 相殺なしの行の間隔", off.pitch[1], off.r[1].dp + off.r[2].ht + T, 1)
+      theory.expect("#1 相殺ありの行の間隔", on.pitch[1], on.r[1].dp + on.r[2].ht, 1)
+      theory.expect("#1 まとまりの中心", (on.rules[1].top + on.rules[n].bot) / 2, on.r[1].bot, 1)
+      for k = 2, n do
+        theory.expect("#1 罫線" .. k .. "の間隔", on.rules[k].mid - on.rules[k - 1].mid, w + s, 1)
+        theory.expect("#1 罫線" .. k .. "の間隔（相殺なし）", off.rules[k].mid - off.rules[k - 1].mid, w + s, 1)
+      end
+      theory.expect("#1 表の高さ", on.total, on.r[1].tot + on.r[2].tot, 1)
+    }%
+  \endgroup}
+\makeatother
+
+\TDefJA{N}{}{和文}
+\TDefJA{S}{\small}{小さい和文}
+\TDefJA{F}{\footnotesize}{もっと小さい}
+\TDefJA{L}{\Large}{大きい和文}
+\TDefJA{H}{\huge}{特大}
+\TDefAL{gy}{}{gy}
+\TDefAL{paren}{}{(x)}
+
+\begin{document}
+
+%======================================================================
+% 命題「動かす量」「符号」「行の大きさは変わらない」
+\directlua{texio.write_nl("[THEORY] ---- 支柱だけの行 ----")}
+\makeatletter
+\@for\TA:=0.8,1.0,1.1,1.2,1.5,2.0,3.0\do{%
+  \@for\TE:=0pt,2pt,5pt\do{%
+    \TDelta{a\TA-e\TE}{\renewcommand\arraystretch{\TA}\setlength\extrarowheight{\TE}}%
+    \TDelta{small-a\TA-e\TE}{\small\renewcommand\arraystretch{\TA}\setlength\extrarowheight{\TE}}%
+  }}
+\makeatother
+
+%======================================================================
+% 背の高い行（最小距離なし）
+\directlua{texio.write_nl("[THEORY] ---- 背の高い行 ----")}
+\TRow{tall-box}{}{}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{tall-box-deep}{}{}{theory.ja.N, theory.box("6pt","18pt")}{和文 & \rule[-18pt]{2pt}{24pt}}
+\TRow{tall-box-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{tall-off}{\jacellmidsetup{tall=false}}{tall=false}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{tall-Large}{}{}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{tall-Large-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{tall-huge}{}{}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{tall-huge-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{tall-two-boxes}{}{}{theory.box("25pt","0pt"), theory.ja.N, theory.box("0pt","14pt")}{\rule{2pt}{25pt} & 和文 & \rule[-14pt]{2pt}{14pt}}
+\TRow{tall-stretch2}{\renewcommand\arraystretch{2}}{}{theory.ja.N, theory.box("40pt","3pt")}{和文 & \rule[-3pt]{2pt}{43pt}}
+
+%======================================================================
+% セルごとの字の大きさ
+\directlua{texio.write_nl("[THEORY] ---- 字の大きさ ----")}
+\TRow{size-default}{\renewcommand\arraystretch{2}}{}{theory.ja.N, theory.ja.S, theory.ja.F}{和文 & {\small 小さい和文} & {\footnotesize もっと小さい}}
+\TRow{size-percell-cell}{\jacellmidsetup{percell,baseline=cell}\renewcommand\arraystretch{2}}{percell=true, baseline="cell"}{theory.ja.N, theory.ja.S, theory.ja.F}{和文 & {\small 小さい和文} & {\footnotesize もっと小さい}}
+\TRow{size-percell-row}{\jacellmidsetup{percell}\renewcommand\arraystretch{2}}{percell=true}{theory.ja.N, theory.ja.S, theory.ja.F}{和文 & {\small 小さい和文} & {\footnotesize もっと小さい}}
+\TRow{size-percell-row2}{\jacellmidsetup{percell}\renewcommand\arraystretch{2}}{percell=true}{theory.ja.S, theory.ja.N}{{\small 小さい和文} & 和文}
+
+%======================================================================
+% 最小距離
+\directlua{texio.write_nl("[THEORY] ---- 最小距離 ----")}
+\makeatletter
+\@for\TS:=1pt,3pt,3.376pt,5pt,8pt\do{%
+  \TRow{sep\TS-N}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.N}{和文}%
+  \TRow{sep\TS-L}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}%
+  \TRow{sep\TS-L-cell}{\jacellmidsetup{rulesep=\TS,baseline=cell}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS"), baseline="cell"}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}%
+  \TRow{sep\TS-S}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.S}{{\small 小さい和文}}%
+  \TRow{sep\TS-box}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}%
+  \TRow{sep\TS-box-deep}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.N, theory.box("6pt","18pt")}{和文 & \rule[-18pt]{2pt}{24pt}}%
+}
+\makeatother
+\TRow{sep-above}{\jacellmidsetup{abovesep=6pt}}{sep="dim", alpha=tex.sp("6pt"), beta=0}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{sep-below}{\jacellmidsetup{belowsep=6pt}}{sep="dim", alpha=0, beta=tex.sp("6pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{sep-ab}{\jacellmidsetup{abovesep=2pt,belowsep=7pt}}{sep="dim", alpha=tex.sp("2pt"), beta=tex.sp("7pt")}{theory.ja.N}{和文}
+\TRow{hl-N}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N}{和文}
+\TRow{hl-L}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{hl-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{hl-stretch}{\jacellmidsetup{rulesep=halfleading}\renewcommand\arraystretch{1.5}}{sep="halfleading"}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{lg-N}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.N}{和文}
+\TRow{lg-L}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{lg-stretch}{\jacellmidsetup{rulesep=linegap}\renewcommand\arraystretch{1.5}}{sep="linegap"}{theory.ja.N}{和文}
+% 動かすまとまりの中で，動かす量を決めるセル（先頭）が小さく，後ろのセルが行の高さを決める行．
+% 先頭のセルを行の中央へ寄せる量が，後ろのセルが収まる範囲に詰められる
+\TRow{second-3pt}{\jacellmidsetup{rulesep=3pt}}{sep="dim", alpha=tex.sp("3pt"), beta=tex.sp("3pt")}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{second-hl}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{second-lg}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{second-cell}{\jacellmidsetup{rulesep=3pt,baseline=cell}}{sep="dim", alpha=tex.sp("3pt"), beta=tex.sp("3pt"), baseline="cell"}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{second-small}{\jacellmidsetup{rulesep=3pt}}{sep="dim", alpha=tex.sp("3pt"), beta=tex.sp("3pt")}{theory.ja.F, theory.ja.L}{{\footnotesize もっと小さい} & {\Large 大きい和文}}
+
+%======================================================================
+% はみ出してよい量（overhang）と，最小距離（inksep）
+\directlua{texio.write_nl("[THEORY] ---- はみ出してよい量と最小距離 ----")}
+% 和文でない字：指定がなければ，ボディーより深いぶんだけ下が伸びる
+\TRow{oh0-al}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{oh0-al-only}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.al.gy, theory.al.paren}{gy & (x)}
+\TRow{oh0-al-cell}{\jacellmidsetup{rulesep=halfleading,baseline=cell}}{sep="halfleading", baseline="cell"}{theory.ja.N, theory.al.gy}{和文 & gy}
+% はみ出してよい量に収まれば，伸びない
+\TRow{oh2-al}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{oh2-al-only}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.al.gy, theory.al.paren}{gy & (x)}
+\TRow{oh2-al-cell}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,baseline=cell}}{sep="halfleading", omega=tex.sp("2pt"), baseline="cell"}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{oh2-lg-al}{\jacellmidsetup{rulesep=linegap,overhang=2pt}}{sep="linegap", omega=tex.sp("2pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{oh2-3pt-al}{\jacellmidsetup{rulesep=3pt,overhang=2pt}}{sep="dim", alpha=tex.sp("3pt"), beta=tex.sp("3pt"), omega=tex.sp("2pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+% 超えれば，最小距離（指定がなければrulesepと同じ）まで伸びる
+\TRow{oh05-al}{\jacellmidsetup{rulesep=halfleading,overhang=.5pt}}{sep="halfleading", omega=tex.sp(".5pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{oh05-al-only}{\jacellmidsetup{rulesep=halfleading,overhang=.5pt}}{sep="halfleading", omega=tex.sp(".5pt")}{theory.al.gy}{gy}
+\TRow{oh2-L}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{oh3-L}{\jacellmidsetup{rulesep=halfleading,overhang=3pt}}{sep="halfleading", omega=tex.sp("3pt")}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{oh2-box}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{oh2-smallbox}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.box("9pt","2pt")}{和文 & \rule[-2pt]{2pt}{11pt}}
+\TRow{oh2-box-cell}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,baseline=cell}}{sep="halfleading", omega=tex.sp("2pt"), baseline="cell"}{theory.ja.N, theory.box("6pt","18pt")}{和文 & \rule[-18pt]{2pt}{24pt}}
+% 最小距離を別に決める
+\TRow{ink1-box}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{sep="halfleading", gamma=tex.sp("1pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{ink1-al}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{sep="halfleading", gamma=tex.sp("1pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{ink1-L}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{sep="halfleading", gamma=tex.sp("1pt")}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{ink1-H}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{sep="halfleading", gamma=tex.sp("1pt")}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{ink1-lg-box}{\jacellmidsetup{rulesep=linegap,inksep=1pt}}{sep="linegap", gamma=tex.sp("1pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{ink1-lg-al}{\jacellmidsetup{rulesep=linegap,inksep=1pt}}{sep="linegap", gamma=tex.sp("1pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{ink1-only-box}{\jacellmidsetup{inksep=1pt}}{gamma=tex.sp("1pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{ink1-only-al}{\jacellmidsetup{inksep=1pt}}{gamma=tex.sp("1pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+\TRow{ink1-only-H}{\jacellmidsetup{inksep=1pt}}{gamma=tex.sp("1pt")}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+\TRow{ink5-oh2-box}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,inksep=5pt}}{sep="halfleading", omega=tex.sp("2pt"), gamma=tex.sp("5pt")}{theory.ja.N, theory.box("20pt","3pt")}{和文 & \rule[-3pt]{2pt}{23pt}}
+\TRow{ink5-oh2-L}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,inksep=5pt}}{sep="halfleading", omega=tex.sp("2pt"), gamma=tex.sp("5pt")}{theory.ja.L, theory.ja.N}{{\Large 大きい和文} & 和文}
+\TRow{ink1-oh1-al}{\jacellmidsetup{rulesep=halfleading,overhang=1pt,inksep=1pt}}{sep="halfleading", omega=tex.sp("1pt"), gamma=tex.sp("1pt")}{theory.ja.N, theory.al.gy}{和文 & gy}
+
+% 字の大きさの違うセルが並ぶ行．地の字が先で，大きい字が後にある行では，まとまりが
+% 一定の大きさを上にだけ超える．上にも下にも最小距離を取るので，大きい字が行の中央に来る
+\TRow{mix-hl-NLN}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.ja.L, theory.ja.N}{和文 & {\Large 大きい和文} & 和文}
+\TRow{mix-hl-oh-NLN}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.ja.L, theory.ja.N}{和文 & {\Large 大きい和文} & 和文}
+\TRow{mix-hl-oh-NLN-cell}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,baseline=cell}}{sep="halfleading", omega=tex.sp("2pt"), baseline="cell"}{theory.ja.N, theory.ja.L, theory.ja.N}{和文 & {\Large 大きい和文} & 和文}
+\TRow{mix-hl-oh-ink1-NLN}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,inksep=1pt}}{sep="halfleading", omega=tex.sp("2pt"), gamma=tex.sp("1pt")}{theory.ja.N, theory.ja.L, theory.ja.N}{和文 & {\Large 大きい和文} & 和文}
+\TRow{mix-lg-oh-NH}{\jacellmidsetup{rulesep=linegap,overhang=2pt}}{sep="linegap", omega=tex.sp("2pt")}{theory.ja.N, theory.ja.H}{和文 & {\huge 特大}}
+% percell：小さい字が先で，地の字が後にある行（はみ出してよい量がなければ，小さい字を中央へ寄せる余地がない）
+\TRow{pc-hl-SN}{\jacellmidsetup{percell,rulesep=halfleading}}{percell=true, sep="halfleading"}{theory.ja.S, theory.ja.N}{{\small 小さい和文} & 和文}
+\TRow{pc-hl-oh-SN}{\jacellmidsetup{percell,rulesep=halfleading,overhang=2pt}}{percell=true, sep="halfleading", omega=tex.sp("2pt")}{theory.ja.S, theory.ja.N}{{\small 小さい和文} & 和文}
+\TRow{pc-hl-SN-cell}{\jacellmidsetup{percell,rulesep=halfleading,baseline=cell}}{percell=true, sep="halfleading", baseline="cell"}{theory.ja.S, theory.ja.N}{{\small 小さい和文} & 和文}
+\TRow{pc-hl-FF}{\jacellmidsetup{percell,rulesep=halfleading}}{percell=true, sep="halfleading"}{theory.ja.F, theory.ja.F}{{\footnotesize もっと小さい} & {\footnotesize もっと小さい}}
+\TRow{pc-hl-NSF}{\jacellmidsetup{percell,rulesep=halfleading}}{percell=true, sep="halfleading"}{theory.ja.N, theory.ja.S, theory.ja.F}{和文 & {\small 小さい和文} & {\footnotesize もっと小さい}}
+\TRow{pc-hl-NSF-cell}{\jacellmidsetup{percell,rulesep=halfleading,baseline=cell}}{percell=true, sep="halfleading", baseline="cell"}{theory.ja.N, theory.ja.S, theory.ja.F}{和文 & {\small 小さい和文} & {\footnotesize もっと小さい}}
+\TRow{pc-lg-SNbox}{\jacellmidsetup{percell,rulesep=linegap}}{percell=true, sep="linegap"}{theory.ja.S, theory.box("30pt","0pt"), theory.ja.N}{{\small 小さい和文} & \rule{2pt}{30pt} & 和文}
+
+%======================================================================
+% 段落のセル（p列）
+\directlua{texio.write_nl("[THEORY] ---- 段落のセル ----")}
+\TRowP{par-none}{}{}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-none-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-hl}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-hl-oh}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-hl-cell}{\jacellmidsetup{rulesep=halfleading,baseline=cell}}{sep="halfleading", baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-lg}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.N, theory.par(3, \number\baselineskip)}{和文 & 和文和文和文和文和文和文}
+\TRowP{par-2pt}{\jacellmidsetup{rulesep=2pt}}{sep="dim", alpha=tex.sp("2pt"), beta=tex.sp("2pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-5pt}{\jacellmidsetup{rulesep=5pt}}{sep="dim", alpha=tex.sp("5pt"), beta=tex.sp("5pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-hl-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip), theory.box("50pt","3pt")}{和文 & 和文和文和文和文 & \rule[-3pt]{2pt}{53pt}}
+\TRowP{par-hl-oh-box}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.par(3, \number\baselineskip), theory.box("50pt","3pt")}{和文 & 和文和文和文和文和文和文 & \rule[-3pt]{2pt}{53pt}}
+\TRowP{par-ink1-box}{\jacellmidsetup{rulesep=halfleading,inksep=1pt}}{sep="halfleading", gamma=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip), theory.box("50pt","3pt")}{和文 & 和文和文和文和文 & \rule[-3pt]{2pt}{53pt}}
+
+% 最小距離が大きいとき．段落の1行目と最終行が一定の大きさに収まっているので，伸びない
+\TRowP{par-hl-ink5}{\jacellmidsetup{rulesep=halfleading,inksep=5pt}}{sep="halfleading", gamma=tex.sp("5pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+\TRowP{par-hl-ink5-cell}{\jacellmidsetup{rulesep=halfleading,inksep=5pt,baseline=cell}}{sep="halfleading", gamma=tex.sp("5pt"), baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+% 最終行に下降部のある段落
+\TRowP{par-hl-gy}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip, "p", theory.al.gy)}{和文 & 和文和文和文gy}
+\TRowP{par-hl-oh-gy}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "p", theory.al.gy)}{和文 & 和文和文和文gy}
+\TRowP{par-hl-oh-ink5-gy}{\jacellmidsetup{rulesep=halfleading,overhang=2pt,inksep=5pt}}{sep="halfleading", omega=tex.sp("2pt"), gamma=tex.sp("5pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "p", theory.al.gy)}{和文 & 和文和文和文gy}
+\TRowP{par-hl-oh05-ink5-gy}{\jacellmidsetup{rulesep=halfleading,overhang=.5pt,inksep=5pt}}{sep="halfleading", omega=tex.sp(".5pt"), gamma=tex.sp("5pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "p", theory.al.gy)}{和文 & 和文和文和文gy}
+% b列（最終行がセルのベースラインに来る）
+\TRowB{bpar-none}{}{}{theory.ja.N, theory.par(2, \number\baselineskip, "b")}{和文 & 和文和文和文和文}
+\TRowB{bpar-hl}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip, "b")}{和文 & 和文和文和文和文}
+\TRowB{bpar-hl-oh}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.ja.N, theory.par(3, \number\baselineskip, "b")}{和文 & 和文和文和文和文和文和文}
+\TRowB{bpar-lg}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.N, theory.par(2, \number\baselineskip, "b")}{和文 & 和文和文和文和文}
+\TRowB{bpar-hl-ink5}{\jacellmidsetup{rulesep=halfleading,inksep=5pt}}{sep="halfleading", gamma=tex.sp("5pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "b")}{和文 & 和文和文和文和文}
+\TRowB{bpar-hl-ink5-cell}{\jacellmidsetup{rulesep=halfleading,inksep=5pt,baseline=cell}}{sep="halfleading", gamma=tex.sp("5pt"), baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip, "b")}{和文 & 和文和文和文和文}
+\TRowB{bpar-hl-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip, "b"), theory.box("6pt","40pt")}{和文 & 和文和文和文和文 & \rule[-40pt]{2pt}{46pt}}
+
+% 支柱を持たない段落（\parbox[t]）．段落の行には，支柱の高さではなく，ボディーからアキを取る．
+% アキが行間の半分より小さいときに，支柱を持つ段落（p列）と行の深さが違う
+\TRow{pbox-none}{}{}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
+\TRow{pbox-1pt}{\jacellmidsetup{rulesep=1pt}}{sep="dim", alpha=tex.sp("1pt"), beta=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
+\TRow{pbox-2pt-oh}{\jacellmidsetup{rulesep=2pt,overhang=1pt}}{sep="dim", alpha=tex.sp("2pt"), beta=tex.sp("2pt"), omega=tex.sp("1pt")}{theory.ja.N, theory.par(3, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文和文和文}}
+\TRow{pbox-hl}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
+\TRow{pbox-lg}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
+\TRow{pbox-ink1}{\jacellmidsetup{inksep=1pt}}{gamma=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
+\TRowP{par-1pt}{\jacellmidsetup{rulesep=1pt}}{sep="dim", alpha=tex.sp("1pt"), beta=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
+
+%======================================================================
+% 命題「伸ばしたまとまりのアキ」：まとまりが収まらずに行を伸ばしたとき，
+% そのまとまりと行の上端，下端とのアキは，ちょうど最小距離になる
+\directlua{texio.write_nl("[THEORY] ---- 伸ばしたまとまりのアキ ----")}
+\directlua{
+  function theory.exactgap(label, gamma, B)
+    local r = jcmdoc.data[label].r[1]
+    local c = r.c[1]
+    theory.expect(label .. " 上のアキ", r.ht - c.jbt, gamma, 3)
+    theory.expect(label .. " 下のアキ", r.dp + c.jbb, gamma, 3)
+    theory.expect(label .. " 行の大きさ", r.ht + r.dp, B + 2 * gamma, 3)
+  end
+}
+\makeatletter
+\@for\TS:=3pt,5pt,8pt\do{%
+  \TRow{gap\TS}{\jacellmidsetup{rulesep=\TS}}{sep="dim", alpha=tex.sp("\TS"), beta=tex.sp("\TS")}{theory.ja.L}{{\Large 大きい和文}}%
+  \directlua{theory.exactgap("gap\TS", tex.sp("\TS"), theory.ja.L.p + theory.ja.L.q)}%
+}
+\makeatother
+\TRow{gap-hl}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.ja.L}{{\Large 大きい和文}}
+\TRow{gap-ink}{\jacellmidsetup{rulesep=linegap,inksep=9pt}}{sep="linegap", gamma=tex.sp("9pt")}{theory.ja.L}{{\Large 大きい和文}}
+\directlua{theory.exactgap("gap-ink", tex.sp("9pt"), theory.ja.L.p + theory.ja.L.q)}
+
+%======================================================================
+% 命題「横罫線のまとまり」
+\directlua{texio.write_nl("[THEORY] ---- 横罫線のまとまり ----")}
+\TRule{rule1}{}{1}{\hline}
+\TRule{rule2}{}{2}{\hline\hline}
+\TRule{rule3}{}{3}{\hline\hline\hline}
+\TRule{rule2-thick}{\setlength\arrayrulewidth{1.5pt}}{2}{\hline\hline}
+\TRule{rule3-sep}{\setlength\doublerulesep{4pt}\setlength\arrayrulewidth{0.8pt}}{3}{\hline\hline\hline}
+\TRule{rule4-zero}{\setlength\doublerulesep{0pt}}{4}{\hline\hline\hline\hline}
+
+\directlua{texio.write_nl("[THEORY] 支柱だけの行：中身が支柱に収まる" .. (theory.inside or 0) .. "件，収まらない" .. (theory.outside or 0) .. "件")}
+\directlua{theory.finish()}
+\end{document}

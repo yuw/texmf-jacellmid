@@ -1,0 +1,755 @@
+% !TEX program = lualatex
+%% jacellmid-technical-en.tex: the technical notes of the jacellmid package (mechanism, hooks and callbacks, verification)
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License. The full text is in LICENSE in the repository.
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% Typeset twice with LuaLaTeX.
+%% Typeset jacellmid-doc-uptex.tex (upLaTeX) beforehand (./run.sh doc does all of this).
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage[en]{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={The jacellmid package: Technical notes},pdfauthor={Yuwsuke Kieda}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newbox\kanbox
+
+\title{The \pkg{jacellmid} package\\[.5\baselineskip]
+  \large Vertically centering Japanese text in table cells\\[.3\baselineskip]
+  \normalsize Technical notes}
+\author{Yuwsuke Kieda}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+
+This document describes how \pkg{jacellmid} works.
+It covers the following: obtaining the difference between the center of a row of a table and the center of the body (virtual body) of Japanese text, and moving the contents of the cells with \hologo{LuaTeX}-ja or the frame of the row with (u)\pTeX{}; examining and repositioning a row at the time all its cells are complete (\hologo{LuaTeX}); the clearance between cells and horizontal rules; the compensation for the thickness of horizontal rules; the mechanism that re-evaluates the settings for each table; the definitions for older versions of \pkg{array}; and the methods of verification.
+Usage is described in the manual (\texttt{jacellmid-en.pdf}), the typographic decisions in the typography notes (\texttt{jacellmid-typography-en.pdf}), and the proofs of the properties of the procedure in the theory notes (\texttt{jacellmid-theory-en.pdf}).
+
+The values are measured and printed each time this document is typeset, with \pkg{jlreq} at A4 and 10\,pt.
+
+\tableofcontents
+
+\section{Overview}
+
+\subsection{Requirements}
+
+\begin{itemize}
+  \item \hologo{LaTeX} 2022-06-01 or later (\cs{DeclareKeys}, \cs{ProcessKeyOptions}, and the hook mechanism).
+  \item \hologo{LuaTeX} with \hologo{LuaTeX}-ja, or (u)\pTeX{}.
+  \item \pkg{array}.
+    The hooks of 2026-06-01 (v2.7b) are used if they exist; otherwise the processing is added to internal macros (Section~\ref{sec:oldarray}).
+\end{itemize}
+The only package that is loaded is \pkg{array}.
+No other file is loaded from Lua either.
+The engine is identified as \hologo{LuaTeX} if \cs{directlua} exists, and as the \pTeX{} family if it does not and \cs{kanjiskip} exists (\hologo{LuaTeX}-ja also defines \cs{kanjiskip}, so \hologo{LuaTeX} is tested first).
+
+\subsection{Files}
+
+\begin{jcmcenter}{tab:files}{Files and their roles}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.58\linewidth}}
+\toprule
+  File & Role\\\midrule
+  \texttt{jacellmid.sty} & Keys and commands, the mechanism that re-evaluates the settings for each table, measurement of the body, replacement of \cs{hline}, identification of the engine and of the generation of \pkg{array}\\
+  \texttt{jacellmid-luatex.def} & For \hologo{LuaTeX}-ja. Sets the amount of shift in \hologo{LuaTeX}-ja. Loads the Lua code, and registers and removes the callback\\
+  \texttt{jacellmid-ptex.def} & For (u)\pTeX{}. Changes the split of the strut into height and depth\\
+  \texttt{jacellmid-oldarray.def} & Adds processing at the same positions to an \pkg{array} without hooks\\
+  \texttt{jacellmid.lua} & Processing at the time all the cells of a row are complete (the Lua table \texttt{jacellmid})\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{Hooks and callbacks used}
+
+\begin{jcmcenter}{tab:hooks}{Hooks and callbacks used}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.56\linewidth}}
+\toprule
+  Name & What it does\\\midrule
+  \texttt{tbl/init} (\pkg{array}) & For each table, re-evaluates the settings and obtains the amount of shift. With (u)\pTeX{}, changes the split of the strut\\
+  \texttt{tbl/cell/init} (\pkg{array}) & For each cell, sets the amount of shift in \hologo{LuaTeX}-ja\\
+  \texttt{env/}\meta{environment}\texttt{/before}, \texttt{/after} & Before and after a target environment, registers and removes the callback (\hologo{LuaTeX})\\
+  \texttt{hpack\_filter} (\hologo{LuaTeX}) & Just before a row is packed into one box, examines and repositions the row\\
+  \cs{AtBeginDocument} & Replaces \cs{hline}. Adds processing to the macros of an old \pkg{array}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{Principle}
+\label{sec:principle}
+
+\subsection{The strut and the body}
+
+A \hologo{LaTeX} table (\pkg{array}) creates a strut box \cs{@arstrutbox} for each table.
+The height of the box is \cs{arraystretch}$\times$(\cs{ht}\cs{strutbox}$+$\cs{extrarowheight}), its depth is \cs{arraystretch}$\times$\cs{dp}\cs{strutbox}, and its width is 0.
+A copy of it (\cs{@arstrut}) is placed in the first cell of each row, so the height and depth of a row whose contents are lower than the strut are the same as those of the strut.
+The contents of a cell are placed on the baseline.
+
+The center of the row (the midpoint between the top and the bottom of the row) lies above the baseline by $(\text{height of the strut}-\text{depth of the strut})/2$.
+The center of the body of Japanese text lies above the baseline by $(\text{height of the body}-\text{depth of the body})/2$.
+The difference between the two is the amount of shift $\delta$ (downward is positive).
+\[
+  \delta=\frac{\text{height of the body}-\text{depth of the body}}{2}
+        -\frac{\text{height of the strut}-\text{depth of the strut}}{2}
+\]
+
+\setbox\kanbox\hbox{漢}%
+%% The value is taken here: \baselineskip is 0 inside a table.
+\edef\jcmbaselineskip{\the\dimexpr\baselineskip\relax}%
+\begin{jcmcenter}{tab:basic}{Values in the body text of this document}
+\begin{tabular}{lr}
+\toprule
+  Quantity & Value\\\midrule
+  \cs{baselineskip} & \jcmddim[5]{\jcmbaselineskip}\\
+  Height of the strut (\cs{ht}\cs{strutbox}) & \jcmddim[5]{\ht\strutbox}\\
+  Depth of the strut (\cs{dp}\cs{strutbox}) & \jcmddim[5]{\dp\strutbox}\\
+  Height of the center of the row above the baseline & \jcmddim[5]{(\ht\strutbox-\dp\strutbox)/2}\\
+  Em of the Japanese font (\cs{zw}) & \jcmddim[5]{\zw}\\
+  Height of the body (height of \verb|\hbox{漢}|) & \jcmddim[5]{\ht\kanbox}\\
+  Depth of the body (depth of the same box) & \jcmddim[5]{\dp\kanbox}\\
+  Height of the center of the body above the baseline & \jcmddim[5]{(\ht\kanbox-\dp\kanbox)/2}\\
+  $\delta$ (when \cs{arraystretch} is 1) & \jcmddim[5]{(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\begin{jcmfigure}{fig:principle}{One cell (magnified 6 times; the dotted line is the baseline, the dashed line is the center of the row, the frame is the body, and the thick line is its center)}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdtwo{Not loaded}{\jcmdzoom[6]{pr0}{\jacellmiddisable}{\TabOne}}
+        {Loaded}{\jcmdzoom[6]{pr1}{}{\TabOne}}
+\end{jcmfigure}
+
+In the cell of Figure~\ref{fig:principle}, the difference between the center of the body and the center of the row is \jcmdval{pr0}{r[1].c[1].diff} when the package is not loaded and \jcmdval{pr1}{r[1].c[1].diff} when it is loaded.
+\jcmdexpect{pr0}{r[1].c[1].diff}{\dimexpr(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2\relax}%
+\jcmdexpect{pr1}{r[1].c[1].diff}{0pt}%
+
+\subsection{The sign of $\delta$}
+
+The height of the center of the row is proportional to \cs{arraystretch}, and the center of the body does not change.
+The sign of $\delta$ therefore changes with \cs{arraystretch} (Table~\ref{tab:stretch}).
+The \cs{arraystretch} at which $\delta$ becomes 0 varies with the class, the font size, the JFM, and \cs{extrarowheight}.
+\pkg{jacellmid} obtains $\delta$ from \cs{@arstrutbox} for each table.
+
+\jcmdmeasure{st10}{\jacellmiddisable\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{st12}{\jacellmiddisable\renewcommand\arraystretch{1.2}}{\TabOne}%
+\jcmdmeasure{st15}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{st20}{\jacellmiddisable\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{st30}{\jacellmiddisable\renewcommand\arraystretch{3.0}}{\TabOne}%
+\jcmdmeasure{on10}{\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{on12}{\renewcommand\arraystretch{1.2}}{\TabOne}%
+\jcmdmeasure{on15}{\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{on20}{\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{on30}{\renewcommand\arraystretch{3.0}}{\TabOne}%
+\begin{jcmcenter}{tab:stretch}{\cs{arraystretch}, the center of the row, and the center of the body (height above the baseline)}
+\begin{tabular}{rrrrr}
+\toprule
+  \cs{arraystretch} & Center of the row & Center of the body & \multicolumn{2}{c}{Difference}\\
+  & & & Not loaded & Loaded\\\midrule
+  1.0 & \jcmdval{st10}{r[1].center} & \jcmdval{st10}{r[1].c[1].jac} & \jcmdval{st10}{r[1].c[1].diff} & \jcmdval{on10}{r[1].c[1].diff}\\
+  1.2 & \jcmdval{st12}{r[1].center} & \jcmdval{st12}{r[1].c[1].jac} & \jcmdval{st12}{r[1].c[1].diff} & \jcmdval{on12}{r[1].c[1].diff}\\
+  1.5 & \jcmdval{st15}{r[1].center} & \jcmdval{st15}{r[1].c[1].jac} & \jcmdval{st15}{r[1].c[1].diff} & \jcmdval{on15}{r[1].c[1].diff}\\
+  2.0 & \jcmdval{st20}{r[1].center} & \jcmdval{st20}{r[1].c[1].jac} & \jcmdval{st20}{r[1].c[1].diff} & \jcmdval{on20}{r[1].c[1].diff}\\
+  3.0 & \jcmdval{st30}{r[1].center} & \jcmdval{st30}{r[1].c[1].jac} & \jcmdval{st30}{r[1].c[1].diff} & \jcmdval{on30}{r[1].c[1].diff}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+\jcmdexpect{on10}{r[1].c[1].diff}{0pt}\jcmdexpect{on12}{r[1].c[1].diff}{0pt}%
+\jcmdexpect{on15}{r[1].c[1].diff}{0pt}\jcmdexpect{on20}{r[1].c[1].diff}{0pt}%
+\jcmdexpect{on30}{r[1].c[1].diff}{0pt}%
+
+\subsection{Two layers}
+
+The processing is divided into two layers.
+\begin{itemize}
+  \item \kyocho{Macro layer}: before the cells are typeset, $\delta$ is obtained from the strut and applied.
+    In a row whose height is determined by the strut alone, the Japanese text is thereby placed at the center of the row.
+    The means differ between the engines (Sections~\ref{sec:macro-lua} and \ref{sec:macro-ptex}).
+  \item \kyocho{Node layer} (\hologo{LuaTeX} only): at the time all the cells of a row are complete, the row is examined and repositioned (Section~\ref{sec:node}).
+    Rows whose height is determined by their contents, rows in which the font size differs from cell to cell, and the clearance from horizontal rules are determined by quantities that are not known at the time the cells are typeset, so they are handled in this layer.
+\end{itemize}
+In the comments of the source files, the macro layer is called ``経路A'' (route A; the method for (u)\pTeX{} is A-1 and the method for \hologo{LuaTeX}-ja is A-2), and the node layer is called ``経路B'' (route B).
+
+\section{Macro layer: \protect\hologo{LuaTeX}-ja}
+\label{sec:macro-lua}
+
+\subsection{Where the shift is obtained and where it is applied}
+
+$\delta$ is obtained in \texttt{tbl/init} and applied in \texttt{tbl/cell/init}.
+\begin{itemize}
+  \item \texttt{tbl/init} runs after \cs{@array} has created \cs{@arstrutbox} and before \cs{halign} starts, inside the group of the table environment.
+    \cs{@arstrutbox} is read at this point, so \cs{arraystretch} and \cs{extrarowheight} are already included.
+  \item In \texttt{tbl/cell/init}, the same $\delta$ is set in the two parameters \texttt{yjabaselineshift} (Japanese text) and \texttt{yalbaselineshift} (Latin text) of \hologo{LuaTeX}-ja.
+    A positive value lowers the text.
+\end{itemize}
+\begin{code}
+\newcommand*\jacellmid@calc{%
+  \jacellmidmeasure
+  \jacellmiddelta=\dimexpr
+      \jacellmidcenter-(\ht\@arstrutbox-\dp\@arstrutbox)/2\relax}
+\newcommand*\jacellmid@set[1]{%
+  \ltjsetparameter{yjabaselineshift=#1,yalbaselineshift=#1}}
+\end{code}
+
+\jcmdmeasure{d30}{\jacellmiddisable\renewcommand\arraystretch{3}}{\TabOne}%
+If $\delta$ is applied in \texttt{tbl/init}, the whole table moves.
+After \texttt{tbl/init}, \cs{@array} places the box of the table in alignment with the math axis.
+When the baseline is moved, \hologo{LuaTeX}-ja also moves the math axis, so the whole table moves by $\delta$ relative to the surrounding text (when \cs{arraystretch} is 3, $\delta$ is \jcmdval{d30}{r[1].c[1].diff}).
+When the setting is made inside a cell, it does not reach outside the cell.
+
+The same value is set for both Japanese text and Latin text, so in a cell with mixed Japanese and Latin text, the relation between the baseline of the Japanese text and that of the Latin text does not change.
+
+\subsection{How the body is measured}
+
+\cs{jacellmidmeasure} typesets the character given by \opt{refchar} (the default is 漢) in a box, and obtains the center of the body (\cs{jacellmidcenter}) and the size of the body (\cs{jacellmidbody}) from the height and depth of the box.
+The values of the JFM are not consulted.
+The ratio between the height and the depth of the body differs from one JFM to another, and in some JFMs the sum of the height and depth is not the em of the Japanese font, so the values are not hard-coded.
+
+Before the measurement, the baseline shift is reset to 0.
+In a nested table, \texttt{tbl/init} of the inner table runs while $\delta$ of the outer table is in effect.
+If the measurement is made in that state, the height and depth of the box are off by the outer $\delta$, and the inner $\delta$ comes out wrong.
+The measurement is made inside a group, and only the result is carried outside.
+
+\subsection{What the baseline shift moves}
+
+The baseline shift of \hologo{LuaTeX}-ja changes the position of characters (the \texttt{yoffset} of glyphs).
+Boxes and rules as such are not moved by it (Table~\ref{tab:moves}).
+
+\begin{jcmcenter}{tab:moves}{What the baseline shift moves and what it does not move}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.62\linewidth}l}
+\toprule
+  Object & Does it move?\\\midrule
+  Japanese and Latin characters & Moves\\
+  Boxes that \hologo{LuaTeX}-ja creates in order to place Japanese text & Moves\\
+  Math formulas & Moves\\
+  Objects placed in alignment with the math axis (\verb|\parbox[c]|, \verb|minipage[c]|, a nested \texttt{tabular}) & Moves\\
+  Boxes created by the user (\cs{rule}, \cs{fbox}, and so on) & Does not move\\
+  Struts (\cs{@arstrut}), rules, and fills of \pkg{colortbl} & Does not move\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+The height and depth of a row are determined by the strut, and the strut does not move.
+As long as the contents stay within the range of the strut, the height and depth of the row do not change, and neither do the height of the table, the positions of the rules, the extent of the fills, or the column widths.
+In a cell where a character is taller than the strut (for example, when the font size is enlarged inside the cell), the height of the row can change by the amount by which the characters are moved.
+
+\subsection{Vertical writing}
+
+In \texttt{tbl/init}, the writing direction is examined, and $\delta$ is obtained only in horizontal writing (\verb|\ltjgetparameter{direction}| is 4).
+In vertical writing, $\delta$ remains 0 and nothing moves.
+
+\section{Macro layer: (u)\protect\pTeX{}}
+\label{sec:macro-ptex}
+
+\cs{ybaselineshift} of (u)\pTeX{} moves only the baseline of Latin text (Table~\ref{tab:ybaseline}).
+There is no feature that moves the baseline of Japanese text.
+
+\begin{jcmcenter}{tab:ybaseline}{\cs{ybaselineshift} of (u)\pTeX{} and the size of boxes (\upLaTeX{}, \pkg{jlreq}, 10\,pt)}
+\begin{tabular}{lll}
+\toprule
+  Box & \cs{ybaselineshift} is 0\,pt & \cs{ybaselineshift} is $-2$\,pt\\\midrule
+  \verb|\hbox{漢}| & height \jcmdata{up.kan.ht.0}, depth \jcmdata{up.kan.dp.0} & height \jcmdata{up.kan.ht.2}, depth \jcmdata{up.kan.dp.2}\\
+  \verb|\hbox{Mg}| & height \jcmdata{up.mg.ht.0}, depth \jcmdata{up.mg.dp.0} & height \jcmdata{up.mg.ht.2}, depth \jcmdata{up.mg.dp.2}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+With (u)\pTeX{}, therefore, the split of the strut into height and depth is changed instead of moving the contents.
+The sum $T$ of the height and depth of the strut is not changed, and the center of the row is brought to the center of the body.
+With $c$ denoting the height of the center of the body, the split is set to
+\[
+  \text{new height}=\frac{T}{2}+c,\qquad \text{new depth}=\frac{T}{2}-c
+\]
+\cs{@arstrutbox} is rebuilt in \texttt{tbl/init}, so the strut of each row after that has this split.
+\begin{code}
+\newcommand*\jacellmid@resplit{%
+  \jacellmid@calc
+  \jacellmid@total=\dimexpr\ht\@arstrutbox+\dp\@arstrutbox\relax
+  \jacellmid@applysep
+  \setbox\@arstrutbox\hbox{\vrule
+    \@height\dimexpr\jacellmid@total/2+\jacellmidcenter\relax
+    \@depth \dimexpr\jacellmid@total/2-\jacellmidcenter\relax
+    \@width\z@}}
+\end{code}
+
+With this method, the contents do not move from the baseline, and the top and the bottom of the row (horizontal rules, fills) move.
+The sum of the height and depth of the strut does not change, so the height of the table does not change.
+The contents of each row cannot be examined, so there is no processing that corresponds to the node layer.
+\cs{jacellmidon} and \cs{jacellmidoff} do nothing, and issue a warning the first time they are used.
+The method works only in horizontal writing (\cs{ifydir}), and does nothing in vertical writing.
+
+The size of \cs{hbox}\verb|{漢}| is height \jcmddim[5]{\ht\kanbox} and depth \jcmddim[5]{\dp\kanbox} with \hologo{LuaTeX}-ja, and height \jcmdata{up.kan.ht.0} and depth \jcmdata{up.kan.dp.0} with \upLaTeX{} (both with \pkg{jlreq} at 10\,pt).
+
+\section{Node layer}
+\label{sec:node}
+
+\subsection{Catching a row: \texttt{fin\_row} in \texttt{hpack\_filter}}
+
+When all the cells of a row are complete, \cs{halign} packs them into one \cs{hbox}.
+At this point, \hologo{LuaTeX} calls \texttt{hpack\_filter} with \texttt{"fin\_row"} as the second argument (\texttt{groupcode}).
+\pkg{jacellmid} examines the row here.
+The callback is called in the same way for \texttt{tabular}, for \texttt{array} inside math, and for \pkg{longtable}.
+
+In the callback management of \hologo{LaTeX} (\texttt{luatexbase}), \texttt{hpack\_filter} is of the type for which several functions can be registered.
+A row can also be caught with \texttt{append\_to\_vlist\_filter}, which is called just before the row is appended to the vertical list, but that callback is of the type for which only one function can be registered, and \hologo{LuaTeX}-ja uses it.
+
+The state at this point is as follows.
+\begin{itemize}
+  \item What is passed is the list of the cells of the row and the glue between them.
+    The box of the row does not exist yet.
+  \item The cells are nodes of the type \texttt{unset} (not \texttt{hlist}).
+    An \texttt{unset} node has no \texttt{shift}.
+    The \texttt{subtype} that marks a row or a cell is not assigned yet either.
+  \item The height and depth of the cells are determined.
+    The widths and the stretching and shrinking of the glue are not determined.
+\end{itemize}
+The height and depth of the row are computed by the package itself, by the same rule that \hologo{TeX} uses when it packs the row.
+They are the maximum height and the maximum depth of the boxes and rules directly inside the row (neither becomes less than 0).
+
+\subsection{Extending a row}
+
+The height and depth of the row are determined afterward by \hologo{TeX} from the maximum over the cells.
+To extend a row, the height and depth of the first cell of the row are set to the values after the extension.
+When the table is finished (\texttt{fin\_align}), the height and depth of each cell are replaced by those of the row, so the result is the same whichever cell is enlarged.
+The vertical rules and fills inside the cells (rules for which no height and depth are specified) extend according to the size of the cell after the replacement.
+\begin{code}
+local function filter(head, groupcode)
+  if groupcode == "fin_row" and jacellmid.mode ~= "off" then
+    local h, d, first = row_dims(head)
+    if first then
+      local row = { head = head, height = h, depth = d }
+      process_row(row)
+      if row.height > h then first.height = row.height end
+      if row.depth  > d then first.depth  = row.depth  end
+    end
+  end
+  return head
+end
+\end{code}
+
+\subsection{Registration and removal}
+
+The callback is registered only inside the target environments (\opt{env}).
+Registration takes place in \texttt{env/}\meta{environment}\texttt{/before}, and removal in \texttt{/after}.
+Nesting is counted on the Lua side, and the callback is removed on leaving the outermost environment.
+Registration and removal are done with \texttt{luatexbase.add\_to\_callback} and \texttt{luatexbase.remove\_from\_callback}.
+\texttt{hpack\_filter} is called every time an \cs{hbox} is packed, so the callback is not registered outside tables.
+
+The kind of processing is decided at the time of registration.
+\begin{jcmcenter}{tab:mode}{Kinds of processing in the node layer}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.36\linewidth}l}
+\toprule
+  Condition & Kind\\\midrule
+  Disabled (\cs{jacellmiddisable}) & \texttt{off} (nothing is done)\\
+  A clearance from horizontal rules is set, or \opt{percell} & \texttt{all} (all rows are examined)\\
+  \opt{tall=true} (default) & \texttt{tall} (only rows taller than the strut are repositioned)\\
+  \opt{tall=false} & \texttt{off}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{Processing a row}
+
+One row is processed in the following order (\texttt{process\_row} in \texttt{jacellmid.lua}).
+\begin{enumerate}
+  \item The strut of the row is located.
+    It is the rule in the first cell of the row whose width is 0 and whose height and depth are specified.
+    Nothing is done for a row without a strut (such as a row of \pkg{longtable} that consists only of rules).
+  \item If a clearance from horizontal rules is set, the height and depth of the row are determined and the contents are moved by the procedure of Section~\ref{sec:sep}, and the processing ends (\texttt{process\_row\_sep}).
+  \item If the sum of the height and depth of the row is larger than the sum of the height and depth of the strut (a difference of more than 0.01\,pt), the row is regarded as a tall row.
+    If the row is not a tall row and the kind is not \texttt{all}, the processing ends here.
+  \item The target height is determined.
+    It is the center of the row for a tall row, and the center of the strut for any other row.
+  \item The contents are moved (Section~\ref{sec:move}).
+\end{enumerate}
+
+\subsection{Moving the contents}
+\label{sec:move}
+
+What is moved is what lies directly inside a cell.
+\begin{jcmcenter}{tab:move}{What is moved and how}
+\begin{tabular}{ll}
+\toprule
+  Node & Treatment\\\midrule
+  Glyph (\texttt{glyph}) & The amount is added to \texttt{yoffset} (upward is positive)\\
+  Box (\texttt{hlist}, \texttt{vlist}) & The amount is subtracted from \texttt{shift} (downward is positive)\\
+  Discretionary (\texttt{disc}) & \texttt{pre}, \texttt{post} and \texttt{replace} inside it are moved in the same way\\
+  Rule (\texttt{rule}) & Not moved\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+Rules, fills of \pkg{colortbl}, and struts are all \texttt{rule} nodes, so they do not move.
+Where a ``-'' is written, a \texttt{disc} node results, and the visible hyphen glyph is inside \texttt{replace}.
+If the inside of the \texttt{disc} is not moved, only the hyphen remains at its original height.
+
+The ``current center'' of a cell is obtained from the first Japanese glyph on the baseline that is found in the cell.
+The height and depth of the body are looked up in the JFM of the font of that glyph, and the offset of the position of the glyph is added.
+\begin{code}
+local fmt = luatexja.jfont.font_metric_table[glyph.font]
+local ct  = fmt.chars[glyph.char] or 0
+local m   = fmt.char_type[ct]      -- m.height, m.depth (sp; scaled by the font size)
+\end{code}
+The \texttt{height} and \texttt{depth} of a glyph node are the values of the ink bounds (ink bounding box), not of the body.
+The body is looked up in the JFM.
+The lookup is made for each font, so the body of the corresponding size is obtained even when the font size differs from cell to cell (\opt{percell}).
+
+``On the baseline'' means that the sum of the shifts of the boxes down to that glyph is 0 or equal to $-\delta$.
+Glyphs in superscripts, in subscripts, and inside \cs{raisebox} do not qualify.
+$-\delta$ is also accepted because Japanese characters in math are wrapped in a box one by one, and \hologo{LuaTeX}-ja lowers that box by $\delta$.
+
+How the amount of shift is determined depends on \opt{baseline}.
+\begin{itemize}
+  \item \opt{baseline=cell}: each cell is moved by the difference between the target and its current center.
+    Cells without Japanese text are not moved.
+    If the contents of the cell (glyphs and boxes; rules are excluded) would go beyond the top or the bottom of the row as a result of the move, the amount is reduced to the point where they do not.
+    The cell that determines the height of the row thereby does not move.
+  \item \opt{baseline=row} (default): the cells that contain characters are collected, and the difference between the first ``current center'' found in the row and the target is taken as the candidate for the amount of shift.
+    That amount is reduced to the range in which none of the collected cells goes beyond the top or the bottom of the row.
+    All the collected cells are moved by the same amount.
+    Cells that contain no characters (cells with only a \cs{rule} or a figure) are not collected.
+\end{itemize}
+In a row for which a clearance from horizontal rules is set, the cells to move are chosen in the same way, and the range to which the amount of shift is reduced is determined as described in Section~\ref{sec:sep}.
+
+\section{Clearance from horizontal rules}
+\label{sec:sep}
+
+A row for which any of \opt{rulesep} (the values above and below are written $\alpha$ and $\beta$), \opt{overhang} ($\omega$), and \opt{inksep} (the values above and below are written $\gamma^+$ and $\gamma^-$; when not set, they are $\alpha$ and $\beta$) is set is processed by \texttt{process\_row\_sep}.
+The formulas and the proofs of their properties are in the section ``Clearance from horizontal rules'' of the theory notes (\texttt{jacellmid-theory-en.pdf}).
+
+\subsection{How the extent of the contents is measured}
+
+For the contents of a cell, the top and the bottom are obtained (\texttt{body\_extent}, \texttt{list\_extent}).
+\begin{jcmcenter}{tab:extent}{The top and the bottom used when the extent of the contents is measured}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.62\linewidth}}
+\toprule
+  Node & Top and bottom\\\midrule
+  Japanese glyph & The body (the height and depth in the JFM), with the offset of the position of the glyph added\\
+  Non-Japanese glyph & The ink bounds (the height and depth of the node), with the offset of the position of the glyph added\\
+  Box (\texttt{hlist}, \texttt{vlist}) & The outer dimensions without struts (\texttt{box\_extent}), with the shift of the box added\\
+  Discretionary (\texttt{disc}) & The contents of \texttt{replace} are measured in the same way\\
+  Rule (\texttt{rule}) & Not counted directly inside a cell. Inside a box, those whose width is not 0 are counted\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+The rules directly inside a cell are vertical rules, fills of \pkg{colortbl}, and struts, so they are not counted (if fills were counted, every row with a fill would be extended).
+
+A box is measured without the struts (rules of width 0) inside it.
+\pkg{array} typesets the cells of \texttt{p}, \texttt{m} and \texttt{b} columns in a box, and puts into its first line a strut whose height, and into its last line a strut whose depth, is the same as that of the strut of the table.
+Measured by the outer dimensions of the box, a paragraph cell appears to have the same size as a row whose height is determined by the strut alone.
+\begin{itemize}
+  \item Horizontal box: the height and depth that \hologo{TeX} gives the box when packing it are computed from the contents.
+    If the height (depth) of the box agrees with that, the extent of the contents without rules of width 0 is taken as the value on that side.
+    If it does not agree, the height (depth) of the box is kept.
+    Boxes whose height and depth are specified with \cs{raisebox}, as well as \cs{vphantom}, \cs{smash} and figures, do not agree, so their outer dimensions are kept.
+  \item The rule for computing the height and depth from the contents follows \hologo{LuaTeX}.
+    \texttt{yoffset} is added to the height of a glyph.
+    From the depth of a glyph, \texttt{yoffset} is subtracted only when it is positive.
+    The depth of a lowered glyph is supplemented by \hologo{LuaTeX}-ja with a rule of width 0, so the values agree when the rules are included in the computation.
+  \item Rules inside a box: a rule whose width is not 0 is counted as something visible (frames, images, fraction bars).
+    A rule whose height is running follows the height and depth of that box.
+  \item Vertical box: the positions of the contents are not changed, and for the first box and the last box, the difference between the outer dimensions and the outer dimensions without struts is subtracted from the top and the bottom.
+    For the last box, it is subtracted only when the contents fill the box down to its bottom (when the total height of the contents agrees with the sum of the height and depth of the box).
+    When the first or the last item is glue or a rule, nothing is subtracted.
+  \item A cell of a finished table (a nested table; an \texttt{hlist} whose subtype is 5) has had its height and depth replaced by the values of the row, so it is treated as agreeing.
+  \item A box that directly contains drawing or coordinate transformation instructions (\texttt{pdf\_literal}, \texttt{pdf\_setmatrix}, \texttt{pdf\_save}, \texttt{pdf\_restore}, \texttt{special}) is not entered, and its outer dimensions are kept.
+\end{itemize}
+The extent obtained in this way lies inside the outer dimensions of the box.
+
+\subsection{Lines of a paragraph}
+
+For a vertical box inside a cell, if the horizontal boxes at its beginning and at its end are lines of a paragraph (subtype 1) or rows of a table (subtype 4), the positions of their baselines are recorded (\texttt{cell\_lines}, \texttt{vbox\_lines}).
+Over all the cells of the row, the position $y^+\ge 0$ of the topmost line and the position $y^-\le 0$ of the bottommost line are obtained.
+In a row that has only cells without paragraphs, both are 0.
+Vertical boxes of math, such as fractions and limits above and below, and boxes that begin with glue or a rule are regarded as having no lines.
+
+\subsection{Height and depth of the row}
+
+Let $h_s$ and $d_s$ be the height and depth of the strut, and let $l$ be half the line gap (the sum of the height and depth of the strut $-$ the size of the body).
+Let $h_0$ and $d_0$ be the height and depth of the row at the time all its cells are complete.
+\begin{enumerate}
+  \item The fixed height is set to height $\max(h_s,\ y^++h_s-l+\alpha)$ and depth $\max(d_s,\ -y^-+d_s-l+\beta)$ (at the baseline of the row it does not fall below the strut, and at the lines of a paragraph it reaches the points $\alpha$ and $\beta$ away from the body of that line).
+    The fixed size is set to the range of $y^++h_s-l+\omega$ upward and $-y^-+d_s-l+\omega$ downward.
+  \item The cells to move are chosen (in the same way as in Section~\ref{sec:move}).
+    With \opt{baseline=row}, all the cells that contain characters form one group, and with \opt{baseline=cell}, each cell with Japanese text is one group.
+  \item The height and depth of the row are obtained from the cells that are not moved.
+    The height of the row is the maximum of $h_0$, the fixed height, and the height of the top of each cell that exceeds the fixed size upward plus $\gamma^+$.
+    The depth is obtained in the same way.
+  \item For each group, the margins to take above and below are determined.
+    If the group exceeds the fixed size upward or downward when the reference Japanese text of the group is placed at the center of the strut, $\gamma^\pm$ is taken both above and below.
+    If it fits, the difference between the fixed height and the fixed size (not larger than $\gamma^\pm$) is taken.
+    When the size of the group plus the margins above and below exceeds the sum of the height and depth of the row, the excess is added half to the height and half to the depth.
+  \item For each group, the amount that places the center of the body of the reference Japanese text at the center of the row is obtained, reduced to the range in which the group keeps the margins above and below, and the group is moved by it.
+    When the group contains a paragraph, the amount is the one that places the midpoint between the topmost line and the bottommost line at the center of the row.
+\end{enumerate}
+The height and depth of the row do not become smaller than $h_0$ and $d_0$.
+They are determined in a single computation, and nothing is measured again after the contents are moved.
+
+In step 1, the height and depth of the strut are not given to the lines of a paragraph, for the sake of paragraphs that have no struts (\cs{parbox} and the like).
+If they were given, a row with such a paragraph would be extended regardless of its contents when $\alpha$ or $\beta$ is smaller than half the line gap.
+For a paragraph that has struts (a \texttt{p} column and the like), the row at the time all its cells are complete already includes the struts.
+
+In step 4, $\gamma^\pm$ is taken also on the side where an exceeding group does not exceed, in order to make the margins above and below equal.
+If it were taken only on the exceeding side, then in a row where cells of different font sizes stand side by side, the position where the group can be placed would be fixed to a single one, and the clearances above and below the body of the larger characters would have different values.
+
+In step 5, the lines of a paragraph are looked at for the sake of rows whose height is determined by a paragraph alone.
+In such a row, the paragraph is already at the center of the row.
+If the reference Japanese text (which is in the first line) were moved toward the center of the row, the whole group would move down by the margin when $\omega$ is not 0.
+
+\subsection{Values based on the line gap}
+
+With \opt{rulesep=halfleading} and \opt{rulesep=linegap}, the value is obtained for each row.
+The line gap is the sum of the height and depth of the strut of the row minus the size of the body (\cs{jacellmidbody}); $\alpha$ and $\beta$ are set to half of it (integer division, rounded down) with \opt{halfleading}, and to the whole of it with \opt{linegap}.
+A negative value is replaced by 0.
+With \opt{halfleading}, the fixed height remains that of the strut.
+
+\subsection{(u)\protect\pTeX{}}
+
+With (u)\pTeX{}, the sum $T$ of the height and depth of the strut is made at least the following value (\cs{jacellmid@applysep}).
+The split is determined as described in Section~\ref{sec:macro-ptex}.
+\opt{overhang} and \opt{inksep} are not used.
+\begin{itemize}
+  \item A dimension: the size of the body $+2\times\max(\alpha,\beta)$.
+  \item \opt{linegap}: the size of the body $+2\times(T-\text{the size of the body})$.
+  \item \opt{halfleading}: not changed (the size of the body $+2\times(T-\text{the size of the body})/2$ is equal to $T$).
+\end{itemize}
+
+\section{Compensation for the thickness of horizontal rules}
+\label{sec:hline}
+
+\cs{hline} is replaced in \cs{AtBeginDocument}.
+The replacement \cs{hline} reads through the \cs{hline} commands that follow it, and then typesets them together.
+\begin{enumerate}
+  \item It opens \cs{noalign}, sets the count to 1, and examines the next token (\cs{futurelet}).
+  \item If the next token is \cs{hline}, it discards that token, increases the count by one, and examines the next token again.
+  \item When the next token is no longer \cs{hline}, it outputs the $n$ rules with a space of \cs{doublerulesep} between them, and closes \cs{noalign}.
+\end{enumerate}
+When \opt{rulecompensate} is enabled, a negative space of half the thickness $T$ of the group is inserted before and after the group, where $T=n\times$\cs{arrayrulewidth}$+(n-1)\times$\cs{doublerulesep}.
+The spacing between the rules does not change, and the length that the group occupies in the direction of the line pitch (the distance between baselines) becomes 0.
+When it is disabled, the result is the same sequence as that of the original \cs{hline} (the rules and the \cs{doublerulesep} between them).
+
+\pkg{colortbl} redefines \cs{hline} so that the rules get the color of \cs{arrayrulecolor} and the space between double rules gets the color of \cs{doublerulesepcolor}.
+The \cs{hline} of \pkg{jacellmid} replaces the definition of \pkg{colortbl}, so it does the same coloring (\cs{CT@arc@} and \cs{CT@drsc@}) itself.
+When the \cs{hline} before the replacement differs from the expected definitions (those of \hologo{LaTeX}, \pkg{array} and \pkg{colortbl}), \cs{CheckCommand} issues a warning.
+
+\cs{cline} is not replaced.
+The \cs{cline} of \hologo{LaTeX} inserts a negative space of the thickness of the rule after the rule.
+\pkg{longtable} switches \cs{hline} to its own definition (\cs{LT@hline}) inside the environment, so the replacement \cs{hline} is not used for the horizontal rules of \pkg{longtable}, and the compensation has no effect.
+\cs{toprule} and the other rules of \pkg{booktabs} do not use \cs{hline}, so the compensation has no effect on them either.
+
+\section{Re-evaluating the settings for each table}
+\label{sec:lazy}
+
+The keys passed to \cs{jacellmidsetup} and as package options are applied on the spot, and are also stored as a list of keys (\cs{jacellmid@pending}).
+For each table, they are re-evaluated in the following order (\cs{jacellmid@apply}; it is called in \texttt{tbl/init} and on entering an environment).
+\begin{enumerate}
+  \item All the settings are reset to their defaults (\cs{jacellmid@defaults}).
+  \item The stored list of keys is applied in order.
+  \item \opt{rulecompensate} is enabled if a clearance from horizontal rules is set and \opt{rulecompensate} has not been written.
+\end{enumerate}
+The values of the keys are stored without expansion (\cs{unexpanded}).
+In \verb|rulesep=.5\baselineskip|, the \cs{baselineskip} takes the value at the time the table is typeset.
+The keys are applied after the reset to the defaults, so an increment or decrement such as \opt{rulesep=+2pt} takes effect only once for each table.
+The stored list is a macro, so it obeys grouping.
+
+Enabling and disabling (\cs{jacellmidenable}, \cs{jacellmiddisable}, and the keys \opt{on} and \opt{off}) are not stored; they rewrite the ``default state''.
+During the re-evaluation, \opt{on} and \opt{off} do nothing.
+This keeps what was enabled with \cs{jacellmidenable} after loading with \opt{off} from being returned to disabled by the evaluation for each table.
+\opt{env} registers the hooks of the environments, so it is applied on the spot.
+
+\section{\pkg{array} without hooks}
+\label{sec:oldarray}
+
+\texttt{tbl/init} and \texttt{tbl/cell/init} were added in \pkg{array} 2026-06-01 (v2.7b).
+With earlier versions (such as v2.6g in \hologo{TeX} Live 2025), \texttt{jacellmid-oldarray.def} adds processing that runs at the same positions to internal macros.
+The generation is identified by whether \cs{ar@cell@type}, which was added in v2.7b, is defined (it cannot be identified by the date of the package).
+
+\begin{jcmcenter}{tab:oldarray}{How the same positions are created in an \pkg{array} without hooks}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.58\linewidth}}
+\toprule
+  Position & Method\\\midrule
+  \texttt{tbl/init} & Added to \cs{@arrayleft}. It runs after \cs{@arstrutbox} is created, after the group in which the column specification is assembled is left, and before \cs{halign} starts\\
+  \texttt{tbl/init} (\pkg{longtable}) & Added in front of \cs{LT@make@row}. \pkg{longtable} does not use \cs{@array} and does not call \cs{@arrayleft}\\
+  \texttt{tbl/cell/init} & Added at the beginning of \cs{insert@column} and \cs{insert@pcolumn}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+The token added at the beginning of \cs{insert@column} and the like is defined with \cs{protected}.
+The assembled column specification (\cs{@preamble}) is built with \cs{xdef}, so without \cs{protected} the token would be executed at the time of assembly.
+\hologo{LuaTeX}-ja also adds processing to the same macros, so \pkg{jacellmid} adds its own in \cs{AtBeginDocument}, after that of \hologo{LuaTeX}-ja.
+
+\pkg{delarray} redefines \cs{@arrayleft}.
+When \pkg{delarray} is used with an \pkg{array} without hooks, it is loaded before \pkg{jacellmid}.
+When it is loaded afterward, a warning is issued.
+
+The definition file for each engine uses \cs{jacellmid@AtTableInit} to register the processing to run at the start of a table, and \cs{jacellmid@AtCellInit} to register the processing to run at the start of a cell.
+\texttt{jacellmid.sty} dispatches these either to the hooks or to the added processing.
+
+\section{Tagged PDF}
+
+\pkg{jacellmid} changes only the \texttt{yoffset} of glyphs, the \texttt{shift} of boxes, the height and depth of cells (rows), and the space before and after horizontal rules.
+It neither creates nor removes nodes, and it does not change the attributes of nodes.
+Tagging links glyphs to the structure through the attributes of nodes, so the structure of the table and the text of the cells do not change.
+Horizontal rules are inside \cs{noalign}, and the tagging code treats them as decoration (Artifact).
+
+\section{Keys and Lua variables}
+\label{sec:keys}
+
+The keys are defined with \cs{DeclareKeys} under the name \texttt{jacellmid}.
+
+\begin{jcmcenter}{tab:keys}{Keys and the internal state}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.62\linewidth}}
+\toprule
+  Key & Internal state\\\midrule
+  \opt{on}, \opt{off} & \cs{ifjacellmid@enabled}, and the default state \cs{jacellmid@enabledinit}\\
+  \opt{refchar} & \cs{jacellmidrefchar}\\
+  \opt{tall} & \cs{ifjacellmid@tall}\\
+  \opt{percell} & \cs{ifjacellmid@percell}\\
+  \opt{baseline} & \cs{ifjacellmid@rowbase} (true for \opt{row})\\
+  \opt{env} & \cs{jacellmid@envlist}. Registers the hooks of the environments\\
+  \opt{rulesep} & Sets \cs{ifjacellmid@sep} to true. A dimension is stored in \cs{jacellmidabovesep} and \cs{jacellmidbelowsep}, and \cs{jacellmid@sepmode} is set to 0. \opt{halfleading} sets it to 1, and \opt{linegap} to 2\\
+  \opt{abovesep}, \opt{belowsep} & \cs{jacellmidabovesep}, \cs{jacellmidbelowsep}\\
+  \opt{overhang} & \cs{jacellmidoverhang}\\
+  \opt{inksep} & Sets \cs{ifjacellmid@sep} and \cs{ifjacellmid@inksep} to true. The value is \cs{jacellmidinksep}\\
+  \opt{rulecompensate} & \cs{ifjacellmid@rulecomp}, and \cs{ifjacellmid@rcexplicit}, which indicates that the key was written\\
+  \opt{reset} & Resets all the state related to the clearance to the defaults\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+A dimension whose value begins with ``+'' or ``$-$'' is treated as an addition to the current value (it is distinguished by its first token).
+Inside the definitions of the keys, ``='' is not written (it would be taken as the separator between a key and its value).
+Assignments to \cs{count} registers are written without ``=''.
+
+In \texttt{tbl/init}, the values on the \hologo{TeX} side are passed to the Lua table \texttt{jacellmid}.
+\begin{jcmcenter}{tab:luavars}{Variables of the Lua table \texttt{jacellmid}}
+\begin{tabular}{ll}
+\toprule
+  Variable & Contents\\\midrule
+  \texttt{mode} & Kind of processing (\texttt{off}, \texttt{tall}, \texttt{all})\\
+  \texttt{baseline} & \texttt{row} or \texttt{cell}\\
+  \texttt{delta} & $\delta$ (sp)\\
+  \texttt{body} & Size of the body (sp)\\
+  \texttt{sepmode} & How \opt{rulesep} is determined (0, 1, 2)\\
+  \texttt{abovesep}, \texttt{belowsep} & Values of \opt{rulesep} and the related keys (sp)\\
+  \texttt{overhang} & Value of \opt{overhang} (sp)\\
+  \texttt{inksep} & Value of \opt{inksep} (sp). $-1$ when it is not set\\
+  \texttt{nest} & Depth of nesting of the target environments\\
+  \texttt{debug} & When true, the processing of each row is written to the log\\
+  \texttt{version} & Version\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+Lengths are handled as integers in sp (1/65536 of 1\,pt).
+Where a value is divided by 2, integer division (rounding down) is used.
+
+\subsection{Debugging}
+
+With \verb|\directlua{jacellmid.debug = true}|, the height and depth of the row, the strut, whether the row is a tall row, the target height, the range within which the contents can be moved, and the amount of extension are written to the log for each row, as lines that begin with ``\texttt{[JACELLMID]}''.
+
+\section{Verification}
+\label{sec:verify}
+
+Positions are checked numerically by examining the nodes of the typeset boxes.
+The tests are in \texttt{doc/test/} and are run with \texttt{doc/run.sh}.
+
+\subsection{What is checked}
+
+\begin{jcmcenter}{tab:checks}{Tests and checks}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.66\linewidth}}
+\toprule
+  Command & Check\\\midrule
+  \texttt{check} & Whether the difference between the center of the body and the center of the row is 0 in tables with various values of \cs{arraystretch} and \cs{extrarowheight}\\
+  \texttt{regress} & The same table is typeset disabled and enabled, and the two are compared (next subsection). It is typeset with both \opt{baseline=cell} and \opt{row}\\
+  \texttt{deps} & Whether \cs{RequirePackage} is used for \pkg{array} only. Whether the Lua code loads no other file. Whether the output of the checks of \texttt{regress} is the same when the file of \pkg{lua-ul} is not found and when the user loads \pkg{lua-ul}\\
+  \texttt{uptex} & With (u)\pTeX{}, whether the center of the strut with the changed split agrees with the center of the body. Whether the sum of the height and depth does not change. Whether the hook ran as many times as there are tables\\
+  \texttt{oldarray} & \pkg{array} is rolled back to v2.6; whether the output of the checks is the same\\
+  \texttt{crosstl} & The tests are typeset with the \hologo{TeX} Live of another year; whether the output of the checks is the same\\
+  \texttt{tagging} & Whether the structure tree of the tagged PDF is the same in three cases: not loaded, default, and with a clearance from horizontal rules. Whether the PDF/UA-2 validation passes\\
+  \texttt{theory} & The propositions of the theory notes (Lean), and the comparison of the model with the measurements\\
+  \texttt{doc} & Typesets the documentation. It fails on a mismatch between a value written in the text and the measured value\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{Comparing disabled and enabled}
+
+\texttt{regress} typesets the same table twice, disabled and enabled, and compares the following.
+\begin{itemize}
+  \item The height, depth and width of the box of the table.
+  \item The vertical position and the size of the rules that have a width.
+    Rules and fills of \pkg{colortbl} are both \texttt{rule} nodes, so both are covered by this.
+  \item The widths of the cells and of the rows.
+\end{itemize}
+The nodes are not compared one by one from the beginning.
+When the baseline is shifted, \hologo{LuaTeX}-ja rebuilds the boxes around Japanese text, so even what is allowed to move would show up as a difference.
+Vertical positions are measured from the top of the nearest vertical list.
+If they were measured from the top of the box of the table, the amount by which a nested table moved as intended would count as a movement of the rules.
+
+The check of the center of the body uses a different reference depending on the row.
+It is the center of the strut for a row whose height is determined by the strut alone, and the center of the row for a row taller than the strut.
+With \opt{baseline=row}, whether the baselines of the cells that contain characters are aligned within the row is checked.
+Whether some of the glyphs are left unmoved in a tall row is checked by whether the \texttt{yoffset} values of the glyphs in a cell are equal.
+
+The color of horizontal rules cannot be verified by comparing disabled and enabled (the replacement \cs{hline} is used even when disabled).
+The colors of the rules are read from the top in order and compared with the expected sequence.
+
+\subsection{Confirming that the tests fail}
+
+It has been confirmed that the tests fail when a part of the implementation is changed.
+\begin{jcmcenter}{tab:mutation}{Results of changing the implementation}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.52\linewidth}>{\raggedright\arraybackslash}p{.38\linewidth}}
+\toprule
+  Change & Result\\\midrule
+  $\delta$ is applied in \texttt{tbl/init} & The position of the box of the table does not match\\
+  The shift is not reset to 0 before the measurement & In a nested table, the center of the body does not match\\
+  \opt{tall=false} is set & In a tall row, the center of the body does not match\\
+  The inside of \texttt{disc} is not moved & The \texttt{yoffset} values of the glyphs in a cell are not equal\\
+  Superscript Japanese text is used as the reference & The baselines of the row and the center of the body do not match\\
+  The coloring of \pkg{colortbl} is not done & The colors of the rules do not match\\
+  Rows are caught with the callback that the file of \pkg{lua-ul} creates & \texttt{deps} fails (without the file, tall rows are not repositioned)\\
+  The settings are not re-evaluated for each table & The height of a table in \cs{small} and the result of an increment or decrement do not match\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{Checking tagged PDF}
+
+The PDF/UA-2 validation (\pkg{veraPDF}) alone cannot detect that body text has dropped out of the structure.
+When a glyph loses the attribute of the tag, the tagging code treats that glyph as decoration, so the validation passes.
+For this reason, the structure tree (elements and text) is extracted and compared with the one obtained when \pkg{jacellmid} is not loaded.
+
+\section{Known issues}
+\label{sec:known}
+
+\begin{itemize}
+  \item \kyocho{When only \opt{overhang} is set}. The default of \opt{inksep} is the same as \opt{rulesep}, so at the point where the contents exceed the fixed size, the height of the row increases at once by the amount of \opt{overhang}.
+  \item \kyocho{Formulas with limits above and below}. A vertical box of math begins and ends with a kern, so it is measured by its outer dimensions.
+    The clearance measured from the ink bounds is larger by the space outside the limits above and below.
+  \item \kyocho{How the height and depth of a box are computed}. Whether struts are excluded is decided by whether the height and depth of the box agree with the values computed from its contents.
+    The computation is a copy of the rules of \hologo{LuaTeX}.
+    A box that is judged not to agree is measured by its outer dimensions (the struts inside that box are not excluded).
+  \item \kyocho{Fills of a nested table}. The fills of \pkg{colortbl} (\texttt{leaders}) in a table placed inside a cell are not counted in the extent of the contents.
+  \item \kyocho{Paragraph cells}. The contents of a cell of a \texttt{p} column and the like are a box with a vertical list, and the Japanese text inside it is not used to determine the amount of shift.
+  \item \kyocho{\pkg{tabularx}}. The \texttt{tabularx} environment is not a target of the node layer by default (the hooks of the environment need to be registered under the name \texttt{tabularx}).
+    \cs{jacellmidaddenv} adds it.
+  \item \kyocho{Underlines of \pkg{lua-ul}}. An underline is neither a glyph nor a box, so it is not moved.
+    When the glyphs are moved, the underline remains at its original position.
+  \item \kyocho{Rules of \pkg{longtable} and \pkg{booktabs}}. The compensation for the rule thickness has no effect (Section~\ref{sec:hline}).
+  \item \kyocho{\pkg{tabularray}}. It does not use \cs{halign}, so it is not a target.
+  \item \kyocho{Vertical writing}. Nothing is done.
+\end{itemize}
+
+\appendix
+\section{Things to check when measuring}
+\label{sec:pitfall}
+
+This appendix collects the things that make the results wrong when tests that measure positions are written.
+\begin{itemize}
+  \item \kyocho{Exclude the strut}. The strut is the tallest and the deepest item in a row.
+    If the top and the bottom of the contents of a row are computed as they are, they are the values of the strut, and the difference from the center of the row is always 0.
+  \item \kyocho{Add \texttt{yoffset}}. The baseline shift goes into the \texttt{yoffset} of the glyphs.
+    The shift cannot be seen from the height of the glyphs alone.
+  \item \kyocho{The body is not in the node}. The height and depth of a glyph node are the values of the ink bounds.
+    The body is obtained from the size of a box that contains the character, or from the JFM.
+  \item \kyocho{Length of log lines}. A line of \cs{typeout} is wrapped at 79 bytes by default.
+    Unless \texttt{max\_print\_line} is increased, a line is cut in the middle of a value.
+  \item \kyocho{Math axis}. \verb|\fontdimen22\textfont2| is read inside math.
+    Outside math, 0\,pt is returned.
+  \item \kyocho{``\%'' inside \cs{directlua}}. It is read as a \hologo{TeX} comment, and the rest of the line disappears.
+    Lua code that uses format strings is written in a file and loaded from there.
+  \item \kyocho{Errors in \cs{directlua}}. They appear in the middle of a line of the log, so a search for ``!'' at the beginning of a line does not find them.
+  \item \kyocho{\hologo{TeX} errors}. When a document is typeset without stopping at errors, the lines of the checks are output even if there are errors.
+    The errors in the log are examined separately from the lines of the checks.
+  \item \kyocho{Whether the hook ran}. A test that checks inside a hook passes without checking anything if the hook does not run.
+    The number of runs is counted and compared with the number of tables.
+\end{itemize}
+
+\end{document}

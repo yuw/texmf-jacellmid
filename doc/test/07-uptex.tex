@@ -1,0 +1,418 @@
+% !TEX program = uplatex
+%
+% 07-uptex.tex --- (u)pTeXバックエンドの判定と目視資料
+%
+%   uplatex 07-uptex.tex && dvipdfmx 07-uptex.dvi   （または ./run.sh uptex）
+%
+% LuaTeX側と違ってノード層がないので，probe.luaのような機械判定はできない．
+% 代わりにTeXの寸法レジスタで検算する．見ているのは次の2つ．
+%
+%   CENTER … 組み替えたあとの\@arstrutboxの幾何中心が和文の視覚的中心と
+%             一致しているか．これが経路A-1の目標そのもの
+%   TOTAL  … 総高さht+dpが組み替えの前後で変わっていないか．
+%             ここが変わると表の総高さが変わってしまう
+%
+% 最後に[CHECK] RESULT: PASS / FAILを出す．run.shがこれでexit codeを決める．
+%
+\documentclass[a4paper,10pt,uplatex]{jsarticle}
+
+\ifdefined\JCMOLDARRAY \usepackage{array}[=v2.6]\else \usepackage{array}\fi
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+%
+% longtableは互換層（jacellmid-oldarray.def）が\LT@make@rowに前置して
+% 拾っている経路で，(u)pTeXバックエンドでも同じ経路を通る．
+% ここで通しておかないと，その経路をpTeX側で確かめたことにならない．
+%
+% 巻き戻し（\JCMOLDARRAY）のときは飛ばす．TL2026のlongtable.styは
+% array 2.7bの内部命令を使うので，arrayだけ巻き戻すと壊れるためである．
+% 06-regress.texの\JCMNOLT と同じ理由，同じ扱いである．
+% 本物のTL2025ではlongtableも2025版なので，crosstlのほうで通る．
+\ifdefined\JCMOLDARRAY \def\JCMNOLT{}\fi
+\ifdefined\JCMNOLT \else \usepackage{longtable}\fi
+\usepackage{jacellmid}
+
+\makeatletter
+
+\newcount\jacellmidNG
+\newdimen\jc@before@total
+\newdimen\jc@after@center
+
+% フックが実際に走った回数．
+%
+% これを数えないと，テストに穴が空く．フックが1度も走らなければAssertも
+% 走らず，NGが0のままPASSになってしまう．「壊れたのに緑」である．
+% 実際，互換層の\LT@make@rowへの前置をわざと外してみたところ，
+% longtableのケースは1行も出さずにPASSした．
+% したがって「何回走ったか」も突き合わせる．
+\newcount\jc@hits
+\newcount\jc@mark
+
+\newcommand\AssertNum[3]{% #1=ラベル #2=実測 #3=期待
+  \ifnum#2=#3
+    \typeout{[CHECK] #1: #2 OK}%
+  \else
+    \global\advance\jacellmidNG\@ne
+    \typeout{[CHECK] #1: #2 (期待 #3)   <-- NG}%
+  \fi
+}
+
+% 許容誤差0.01pt
+\newdimen\jc@tol \jc@tol=0.01pt
+
+\newcommand\Assert[3]{% #1=ラベル #2=実測 #3=期待
+  \begingroup
+    %% (#2)-(#3) と括弧でくくること．#3が和のとき A-B+C+C と
+    %% 解釈されて，正しいのに落ちる
+    \@tempdima=\dimexpr(#2)-(#3)\relax
+    \ifdim\@tempdima<\z@ \@tempdima=-\@tempdima \fi
+    \ifdim\@tempdima>\jc@tol
+      \global\advance\jacellmidNG\@ne
+      \typeout{[CHECK] #1: \the\dimexpr#2\relax\space(期待\the\dimexpr#3\relax)   <-- NG}%
+    \else
+      \typeout{[CHECK] #1: \the\dimexpr#2\relax\space OK}%
+    \fi
+  \endgroup
+}
+
+% 検算を表の初期化に挟む．
+%
+% arrayのtbl/initフックはTL2026のarrayにしかないので，直接は使えない．
+% jacellmidが新旧どちらでも用意する\jacellmid@AtTableInitを使う．
+% jacellmidを読み込んだあとに呼べば，jacellmid本体の処理より後に走る．
+%
+% 「組み替える前の総高さ」はフックで控えるのではなく，その場で計算する．
+% \@arrayがやっているのと同じ式である．フックの実行順に依存しなくなるので，
+% 新旧arrayのどちらでも同じように動く．
+% 遅延評価の検算をこの区間だけ有効にする旗．
+% 表の中の\baselineskip で\jacellmidabovesep が確定していれば，
+% \small の表では自動的に小さい値になる．
+\newif\ifjc@lazy
+\jacellmid@AtTableInit{%
+  \ifjacellmid@enabled
+    \global\advance\jc@hits\@ne
+    \ifjc@lazy \Assert{LAZYSEP}{\jacellmidabovesep}{.5\baselineskip}\fi
+    \Assert{CENTER}{(\ht\@arstrutbox-\dp\@arstrutbox)/2}{\jacellmidcenter}%
+    \jc@before@total=\dimexpr
+        \arraystretch\dimexpr\ht\strutbox+\extrarowheight\relax
+      + \arraystretch\dp\strutbox \relax
+    \ifnum\jacellmid@sepmode=2
+      %% linegap: T = ボディー + 2*行間 = 2*もとのT − ボディー
+      \Assert{LGTOTAL}{\ht\@arstrutbox+\dp\@arstrutbox}%
+        {2\jc@before@total-\jacellmidbody}%
+    \else\ifnum\jacellmid@sepmode=1
+      %% halfleading: (u)pTeXでは定義上伸びない
+      \Assert{HLTOTAL}{\ht\@arstrutbox+\dp\@arstrutbox}{\jc@before@total}%
+    \else\ifjacellmid@sep
+      %% 最小距離が効いているときは総高さが伸びる．
+      %% 中心を保ったままなので，期待値はボディー+2*rulesep になる
+      %% （この値がもとの総高さを上回る設定のときだけ成り立つ）．
+      \Assert{SEPTOTAL}{\ht\@arstrutbox+\dp\@arstrutbox}%
+        {\jacellmidbody+\jacellmidabovesep+\jacellmidabovesep}%
+    \else
+      \Assert{TOTAL}{\ht\@arstrutbox+\dp\@arstrutbox}{\jc@before@total}%
+    \fi\fi\fi
+  \fi
+}
+
+\makeatother
+
+\newcommand\Sample{%
+  \begin{tabular}{|c|c|}\hline
+    和文のみ & 和文のみ\\\hline
+    混植mixed組 & 深さありgy \\\hline
+    Latin only & 記号 --- \\\hline
+  \end{tabular}}
+
+\begin{document}
+
+% どのarrayが効いているかを記録（新旧の照合には使わない）
+\typeout{[INFO] array = \csname ver@array.sty\endcsname}
+
+\typeout{[CHECK] backend = \jacellmidbackend}
+
+\section*{jacellmid --- (u)pTeXバックエンド}
+
+\noindent
+LuaTeX-ja版と違い，こちらは\textbf{枠のほう}を動かす．
+\verb|\@arstrutbox|の高さと深さの配分を組み替えて，行ボックスの幾何中心が
+和文の視覚的中心と一致するようにする．総高さは変えない．
+見た目の結果は同じだが，動くのは罫線と\verb|colortbl|の塗りで，中身は動かない．
+
+\subsection*{\texttt{\textbackslash arraystretch}を振る}
+
+各段，左が\verb|\jacellmiddisable|，右が有効．
+
+\newcommand\Pair[1]{%
+  \par\medskip\noindent\texttt{arraystretch=#1}\par\smallskip
+  \renewcommand\arraystretch{#1}%
+  \begin{minipage}[t]{0.46\linewidth}\centering
+    \textbf{なし}\par\medskip{\jacellmiddisable\Sample}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.46\linewidth}\centering
+    \textbf{あり}\par\medskip\Sample
+  \end{minipage}\par\medskip}
+
+\Pair{1.0}
+\Pair{1.5}
+\Pair{2.0}
+
+\newpage
+\subsection*{罫線と塗りの整合}
+
+\noindent
+この機構では罫線と塗りが動く．両者が一緒に動いていて，
+塗りの上下端が罫線と一致したままであることを見る．
+
+\par\medskip\noindent
+\renewcommand\arraystretch{2}%
+\begin{minipage}[t]{0.46\linewidth}\centering
+  \textbf{なし}\par\medskip
+  {\jacellmiddisable
+   \begin{tabular}{|c|c|}\hline
+     \rowcolor{yellow!30}和文ヘッダ & Latin \\\hline
+     \cellcolor{cyan!25}和文セル & 通常セル\\\hline
+   \end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.46\linewidth}\centering
+  \textbf{あり}\par\medskip
+  \begin{tabular}{|c|c|}\hline
+    \rowcolor{yellow!30}和文ヘッダ & Latin \\\hline
+    \cellcolor{cyan!25}和文セル & 通常セル\\\hline
+  \end{tabular}
+\end{minipage}
+\par\medskip
+
+\subsection*{その他のケース}
+
+\noindent \verb|p| / \verb|m| / \verb|b|列:
+\begin{tabular}{|p{22mm}|m{22mm}|b{22mm}|}\hline
+  p列の和文の段落．折り返す． & m列の和文の段落．折り返す．
+  & b列の和文の段落．折り返す．\\\hline
+  短い & 短い & 短い\\\hline
+\end{tabular}
+
+\par\medskip\noindent \verb|booktabs|:
+\begin{tabular}{lcr}\toprule
+  項目 & 分類 & 数量\\\midrule
+  和文の行 & あ & 12 \\
+  混植mixed & c & 56 \\\bottomrule
+\end{tabular}
+
+\par\medskip\noindent \verb|\extrarowheight=4pt|:
+{\setlength\extrarowheight{4pt}%
+ \begin{tabular}{|c|c|}\hline 和文 & Latin \\\hline\end{tabular}}
+
+\par\medskip\noindent 入れ子:
+\begin{tabular}{|c|c|}\hline
+  外側 和文 & \begin{tabular}{|c|}\hline 内側 和文\\\hline\end{tabular} \\\hline
+\end{tabular}
+
+% ------------------------------------------------------------------
+% longtable
+%
+% longtableはarrayの\@arrayを通らず自前の\LT@arrayを持つ．
+% したがってtbl/init（新array）と\LT@make@rowへの前置（旧array）の
+% どちらの経路でも，tabularとは別の道を通ってここに来る．
+% CENTER / TOTALがtabularと同じ値になれば，pTeXバックエンドが
+% longtableでも同じように\@arstrutboxを組み替えられていることになる．
+%
+% \arraystretch を上のループの最後の値（2.0）から戻しておく．
+% 戻さないと期待値の計算はそれでも合うが，何を見ているかが分かりにくい．
+% ------------------------------------------------------------------
+\makeatletter
+\ifdefined\JCMNOLT
+  \typeout{[CHECK] ---- longtable: SKIP ----}
+\else
+  \renewcommand\arraystretch{1.5}%
+  \typeout{[CHECK] ---- longtable ----}
+  \jc@mark=\jc@hits
+  \newpage
+  \noindent\verb|longtable|:
+  \begin{longtable}{|c|c|}\hline
+    項目 & 内容\\\hline\endhead
+    和文のみ & 和文のみ\\\hline
+    混植mixed組 & 深さありgy \\\hline
+    Latin only & 記号 --- \\\hline
+  \end{longtable}
+  % フックがこのlongtableで1度だけ走ったか．
+  % 0なら互換層がlongtableを捕まえられていない（黙って素通しになる）．
+  \AssertNum{LT-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+  \renewcommand\arraystretch{1}%
+\fi
+\makeatother
+
+\par\bigskip\noindent
+\textbf{経路Bがないので直せないもの:}背の高い内容で行が伸びた場合，
+和文は行の中央に来ない．LuaTeX版との差である．
+
+\par\medskip\noindent
+\begin{tabular}{|c|c|}\hline
+  和文ラベル & \rule{12mm}{14mm} \\\hline
+\end{tabular}
+
+% ------------------------------------------------------------------
+% \jacellmidsetup の最小距離（(u)pTeXはストラットを大きくして作る）
+%
+% 中心を保ったままなので， T = ボディー + 2*rulesep になるはず．
+% ボディーはこの環境で9.24681pt．rulesep=8ptなら 25.24681pt．
+%
+% LuaTeX版と違い**表全体に一律**である．行ごとの中身の大きさは見ていない．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- rulesep ----}
+\begingroup
+  \jacellmidsetup{rulesep=8pt}%
+  \jacellmidmeasure                       % \jacellmidbody を確定させる
+  \typeout{[INFO] body = \the\jacellmidbody}
+  \jc@mark=\jc@hits
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}%
+  \AssertNum{SEP-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+\endgroup
+\makeatother
+
+% ------------------------------------------------------------------
+% ドキュメントが示している「(u)pTeXでの書き方」がそのとおりに効くか．
+%
+%   rulesep = 地の行間の半分 + (最大サイズのボディー − 地のボディー)/2
+%
+% これでストラットの総高さが「最大ボディー + 2*行間の半分」になる．
+% つまり最大サイズの中身の上下に，地の行間の半分だけアキができる．
+% ドキュメントの表に載せている数値そのものなので，変わったら気づける．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- uptexでの書き方 ----}
+\begingroup
+  \newdimen\MaxBody
+  {\Large\jacellmidmeasure \global\MaxBody\jacellmidbody}%
+  \jacellmidmeasure
+  \edef\HalfLead{\the\dimexpr(\baselineskip-\jacellmidbody)/2\relax}%
+  \jacellmidsetup{rulesep=\dimexpr
+      (\baselineskip-\jacellmidbody)/2+(\MaxBody-\jacellmidbody)/2\relax}%
+  \jc@mark=\jc@hits
+  \Assert{RECIPE-SEP}{\jacellmidabovesep}%
+    {(\baselineskip-\jacellmidbody)/2+(\MaxBody-\jacellmidbody)/2}%
+  %% この式が与える総高さが「最大ボディー + 2*行間の半分」に等しいこと．
+  %% 実際のストラットの総高さはフックの中のSEPTOTALが見ている
+  %% （\@arstrutboxは表の外では無効なので，ここでは測れない）．
+  \Assert{RECIPE-EQ}{\jacellmidbody+\jacellmidabovesep+\jacellmidbelowsep}%
+    {\MaxBody+\HalfLead+\HalfLead}%
+  \begin{tabular}{|c|}\hline {\Large 大きい和文}\\\hline\end{tabular}%
+  \AssertNum{RECIPE-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+\endgroup
+\makeatother
+
+% ------------------------------------------------------------------
+% rulesep=linegap（行間そのもの）と halfleading
+%
+% halfleadingは(u)pTeXでは効かない．ストラットを基準にすると
+% T = ボディー + 2*(T−ボディー)/2 = T となり，定義上伸びない．
+% linegapは T = ボディー + 2*(T−ボディー) = 2T − ボディー で伸びる．
+% 判定はフックの中の LGTOTAL / HLTOTAL が行う．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- linegap ----}
+\begingroup
+  \jacellmidsetup{rulesep=linegap}%
+  \jc@mark=\jc@hits
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}%
+  \AssertNum{LG-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+\endgroup
+\typeout{[CHECK] ---- halfleadingは効かない ----}
+\begingroup
+  \jacellmidsetup{rulesep=halfleading}%
+  \jc@mark=\jc@hits
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}%
+  \AssertNum{HL-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+\endgroup
+\makeatother
+
+% ------------------------------------------------------------------
+% 遅延評価
+%
+% \jacellmidsetup{rulesep=.5\baselineskip} をここで書いても，値が
+% 確定するのは\begin{tabular} のときである．したがって\small の表では
+% 小さいほうの値になる．書いた場所で代入してしまうと，\small の表でも
+% 通常サイズの値が使われて LAZYSEP が落ちる．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- 遅延評価 ----}
+\begingroup
+  \jacellmidsetup{rulesep=.5\baselineskip}%
+  \jc@lazytrue
+  \jc@mark=\jc@hits
+  \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}%
+  \AssertNum{LAZY-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+  {\small
+    \jc@mark=\jc@hits
+    \begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}%
+    \AssertNum{LAZYS-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+  }%
+\endgroup
+\makeatother
+
+% ------------------------------------------------------------------
+% 連続する\hline（二重罫線）
+%
+% arrayは2本目の前に\doublerulesep のアキを入れる．1本ずつ相殺しても
+% これが残り，表の総高さが罫線の本数ぶん伸びる．
+% 群としてまとめて相殺するので，本数を増やしても総高さは変わらない．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- 二重罫線 ----}
+\begingroup
+  \jacellmidsetup{rulecompensate}%
+  \jc@mark=\jc@hits
+  \setbox\z@\vbox{\begin{tabular}{|l|}\hline 和文\\\hline
+    和文\\\hline\end{tabular}}%
+  \setbox\@ne\vbox{\begin{tabular}{|l|}\hline 和文\\\hline\hline
+    和文\\\hline\end{tabular}}%
+  \setbox\tw@\vbox{\begin{tabular}{|l|}\hline 和文\\\hline\hline\hline
+    和文\\\hline\end{tabular}}%
+  \Assert{DBL2}{\ht\@ne+\dp\@ne}{\ht\z@+\dp\z@}%
+  \Assert{DBL3}{\ht\tw@+\dp\tw@}{\ht\z@+\dp\z@}%
+  \AssertNum{DBL-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{3}%
+\endgroup
+\makeatother
+
+% ------------------------------------------------------------------
+% colortblの罫線の色
+%
+% jacellmidは\hline を置き換えるので，\arrayrulecolor と\doublerulesepcolor
+% を引き受けないと，横罫線だけ黒になり，二重罫線のあいだの塗りも消える．
+%
+% (u)pTeXではTeXの中から色のspecialを読めないので，ボックスの中身を
+% ログに書き出し，run.shが色の並びを読み取って判定する．
+% \box_log:N はログにだけ書くので，端末出力（07-uptex.out）に
+% 「! OK.」は出ない．run.shのtexerrに拾われない．
+% ------------------------------------------------------------------
+\makeatletter
+\typeout{[CHECK] ---- 罫線の色 ----}
+\begingroup
+  \arrayrulecolor{red}\doublerulesepcolor{blue}%
+  \jc@mark=\jc@hits
+  \setbox\z@\vbox{\begin{tabular}{|l|}\hline 和文\\\hline\hline
+    和文\\\hline\end{tabular}}%
+  \AssertNum{COLOR-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{1}%
+  \showboxdepth\@M \showboxbreadth\@M
+  \typeout{[RULECOLOR-BEGIN]}%
+  \ExplSyntaxOn \box_log:N \c_zero_int \ExplSyntaxOff
+  \typeout{[RULECOLOR-END]}%
+\endgroup
+\arrayrulecolor{black}%
+\makeatother
+
+\makeatletter
+% フックが走った総回数．有効な表の数と一致しなければならない．
+% 表を足したらここも直すこと．NGを数えるだけでは，フックがまるごと
+% 動かなくなった場合に「何も検査しないままPASS」になってしまう．
+\AssertNum{HITS}{\the\jc@hits}{\ifdefined\JCMNOLT 20\else 21\fi}
+\typeout{[CHECK] ======== NG = \the\jacellmidNG\space ========}
+\ifnum\jacellmidNG=0
+  \typeout{[CHECK] RESULT: PASS}
+\else
+  \typeout{[CHECK] RESULT: FAIL (\the\jacellmidNG)}
+\fi
+\makeatother
+
+\end{document}

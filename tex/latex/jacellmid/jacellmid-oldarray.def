@@ -1,0 +1,111 @@
+%%
+%% jacellmid-oldarray.def --- array 2026-06-01より前のための互換層
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% jacellmid.styから\input される．単独で読み込まないこと．
+%%
+%% ------------------------------------------------------------------
+%% なぜ要るか
+%%
+%% jacellmidはarrayの公開フックtbl/initとtbl/cell/initを使う．
+%% これらはarray 2026-06-01（v2.7b）で入ったもので，TeX Live 2025が積んでいる
+%% v2.6系にはない．v2.6系にあるのはタグ付け用のソケット
+%% （\UseTaggingSocket{tbl/...}）だけで，これは目的が違う．
+%%
+%% ここでは**同じ2か所**を旧arrayのマクロを使って自前で作る．
+%% バックエンド側のコードは共通なので，新旧どちらでも同じ計算・同じ適用になり，
+%% TeX Live 2025と2026で結果が変わらない．
+%%
+%% ------------------------------------------------------------------
+%% 挿入位置の選び方
+%%
+%% (1) tbl/init相当 → \@arrayleft
+%%
+%%   新arrayのtbl/initは「\@arstrutboxを作ったあと，\@mkpreamの
+%%   \begingroup...\endgroup を抜けたあと，\halign を始める前」に走る．
+%%   旧arrayで同じ位置にあるのが\@arrayleftである（delarray用の空フック）．
+%%
+%%   \@mkpreamに足すのでは駄目である．あれは\begingroup の内側なので，
+%%   そこでの局所代入は\endgroup で消えてしまう．
+%%   \@arstrutに足すのも駄目である．あれは各行の1セル目の中で走るので，
+%%   \jacellmiddelta が同じ行の他のセルから見えない．
+%%
+%% (2) tbl/cell/init相当 → \insert@column / \insert@pcolumnの先頭
+%%
+%%   旧arrayにはセルの先頭に入る汎用フックがないので，この2つのマクロに
+%%   前置する．\@preambleは\xdef で組み立てられ，その際\insert@columnは
+%%   展開されてしまうので，**前置するトークンは\protected でなければならない**．
+%%   そうでないとpreambleを組む時点で\ltjsetparameter が実行されてしまう．
+%%
+%%   LuaTeX-jaもこの2つをpatchしている（\ltjfakeboxbdd を挿す）ので，
+%%   こちらの前置は\AtBeginDocument で，向こうが済んだあとに行う．
+%% ------------------------------------------------------------------
+\ProvidesFile{jacellmid-oldarray.def}[2026/12/15 v20261215.0 jacellmid shim for array < 2026-06-01]
+
+%% 溜め込み先．cellinit側は\xdef を通るので\protected な包みを噛ませる．
+\newcommand*\jacellmid@shim@tblinit@code{}
+\newcommand*\jacellmid@shim@cellinit@code{}
+\protected\def\jacellmid@shim@cellinit{\jacellmid@shim@cellinit@code}
+
+\newcommand*\jacellmid@AtTableInit[1]{%
+  \g@addto@macro\jacellmid@shim@tblinit@code{#1}}
+\newcommand*\jacellmid@AtCellInit[1]{%
+  \g@addto@macro\jacellmid@shim@cellinit@code{#1}}
+
+%% (1) \@arrayleftに足す．delarrayはここを\def で置き換えるので，
+%%     delarrayを後から読むとこの追加は消える（そのときは警告が出るだけで，
+%%     jacellmidが黙って効かなくなるよりはましなので下で見張る）．
+\g@addto@macro\@arrayleft{\jacellmid@shim@tblinit@code}
+
+%% (2)セルの先頭
+%% (3) longtableの表の先頭
+%%
+%%   longtableはarrayの\@arrayを使わず自前の\LT@arrayを持っており，
+%%   そこでは\@arrayleftを呼ばない（TL2025のlongtable v4.22で確認）．
+%%   したがって(1)だけではlongtableに δ が届かず，セルが素通しになる．
+%%   実際TeX Live 2025の実機でlongtableのケースだけが落ちた．
+%%
+%%   \LT@arrayは\@arstrutboxを作り，\@mkpreamを\begingroup...\endgroup で
+%%   回したあと\LT@make@rowを呼ぶ．この\LT@make@rowの直前が
+%%   \@arrayleftと同じ位置なので，そこに前置する．
+%%   \LT@make@rowはlongtable全体で1か所からしか呼ばれない．
+%%
+%%   なおTL2026のlongtableはtbl/initを自分で呼ぶので，この細工は要らない．
+\AtBeginDocument{%
+  \let\jacellmid@orig@insert@column\insert@column
+  \def\insert@column{\jacellmid@shim@cellinit\jacellmid@orig@insert@column}%
+  \let\jacellmid@orig@insert@pcolumn\insert@pcolumn
+  \def\insert@pcolumn{\jacellmid@shim@cellinit\jacellmid@orig@insert@pcolumn}%
+  \@ifpackageloaded{longtable}{%
+    \@ifundefined{LT@make@row}{%
+      \PackageWarning{jacellmid}{%
+        longtableが読み込まれていますが\string\LT@make@row\space が
+        見つかりません．longtableの表ではjacellmidが効きません}%
+    }{%
+      \let\jacellmid@orig@LT@make@row\LT@make@row
+      \def\LT@make@row{%
+        \jacellmid@shim@tblinit@code
+        \jacellmid@orig@LT@make@row}%
+    }%
+  }{}%
+  %% \@arrayleftへの追加が生き残っているかを見る．
+  %% 消されていたら黙って効かなくなるので，はっきり知らせる．
+  \begingroup
+    \def\jacellmid@tmp@a{\jacellmid@shim@tblinit@code}%
+    \expandafter\expandafter\expandafter\in@
+      \expandafter\expandafter\expandafter{%
+      \expandafter\jacellmid@tmp@a\expandafter}\expandafter{\@arrayleft}%
+    \ifin@\else
+      \PackageWarning{jacellmid}{%
+        \string\@arrayleft\space が他のパッケージに置き換えられたため，
+        jacellmidが効きません．\MessageBreak
+        delarrayなど\string\@arrayleft\space を再定義するパッケージを
+        jacellmidより先に読み込んでください}%
+    \fi
+  \endgroup
+}
+
+\endinput

@@ -1,0 +1,237 @@
+%% jacellmid-doc.sty：jacellmidの説明書の共通部品（表記の命令，表と図の置き方，見本と実測）
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% 説明書（マニュアル，技術編，タイポグラフィ編，理論編．日本語版と英語版）が読み込む．
+%% 見本の表は実際にjacellmidで組み，寸法は組んだあとで測って出す（jacellmid-doc.lua）．
+%% 英語版は\usepackage[en]{jacellmid-doc} で読み込む（題の「Table」「Figure」，「Proof」，強調の書体）．
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{jacellmid-doc}[2026/12/15 v20261215.0 helpers for the jacellmid manuals]
+
+%% オプション：en（英語版），ja（日本語版．既定）
+\newif\ifjcm@en
+\DeclareOption{ja}{\jcm@enfalse}
+\DeclareOption{en}{\jcm@entrue}
+\ProcessOptions\relax
+
+\RequirePackage{array}
+\RequirePackage[table]{xcolor}   % \rowcolor，\cellcolor（colortbl）
+\RequirePackage{graphicx}
+\RequirePackage{amsmath}
+\RequirePackage{fancyvrb}
+%% コードの例：\begin{code} ... \end{code}
+\DefineVerbatimEnvironment{code}{Verbatim}
+  {fontsize=\small,frame=leftline,framerule=1pt,rulecolor=\color{black!25},
+   xleftmargin=2\zw,framesep=1\zw}
+\RequirePackage{tikz}
+\RequirePackage{hologo}          % TeX，LaTeX，LuaTeX，pdfTeX，XeTeXのロゴ
+\RequirePackage{jslogo}          % pTeX，upTeX，upLaTeXのロゴ（hologoのものはTeX Live 2026にしかない）
+\RequirePackage{jacellmid}
+
+%% 見つからないときにdofile(nil)を呼ぶと標準入力を読んで止まるので，必ず確かめる
+\directlua{
+  local f = kpse.find_file("jacellmid-doc.lua", "lua")
+         or kpse.find_file("jacellmid-doc.lua", "tex")
+  if not f then
+    tex.error("jacellmid-doc: jacellmid-doc.lua not found")
+  else
+    dofile(f)
+  end}
+
+%%------------------------------------------------------------------ 表記
+\newcommand\pkg[1]{\textsf{#1}}
+\newcommand\opt[1]{\texttt{#1}}
+%% 見出しなど\verb が使えない場所で命令名を書く
+\newcommand\cs[1]{\texttt{\textbackslash #1}}
+%% 強調：和文はゴシック体．英語版はイタリック体（題の「Table 1」などは\jcm@head）
+\ifjcm@en
+  \newcommand\kyocho[1]{\emph{#1}}
+  \newcommand\jcm@head[1]{{\sffamily\bfseries #1}}
+  \newcommand\jcm@tablename{Table~}
+  \newcommand\jcm@figurename{Figure~}
+  %% 英語の段落は語間でしか伸び縮みしないので，行のはみ出しを避ける余地を与える
+  \AtBeginDocument{\emergencystretch=3em}
+  %% 目次の見出し（jlreqの既定は「目次」）
+  \AtBeginDocument{\renewcommand\contentsname{Contents}}
+\else
+  \newcommand\kyocho[1]{{\gtfamily\sffamily #1}}
+  \newcommand\jcm@head[1]{\kyocho{#1}}
+  \newcommand\jcm@tablename{表}
+  \newcommand\jcm@figurename{図}
+\fi
+%% メタ変数．山括弧は数式から取る（U+27E8などはlmmonoにない）．
+%% 内側の\kern0ptは，和文との境に和欧文間のアキが入るのを止める
+\newcommand\meta[1]{%
+  \ensuremath{\langle}\kern0pt #1\kern0pt \ensuremath{\rangle}}
+%% 「\」などの記号で始まる字と和文の間にも和欧文間のアキを入れる
+%% （LuaTeX-jaの既定では，欧文の側が記号だと入らない）
+\ltjsetparameter{alxspmode={`\\,allow}}
+\ltjsetparameter{alxspmode={`\",allow}}
+\ltjsetparameter{alxspmode={`\>,allow}}
+\ltjsetparameter{alxspmode={`\/,allow}}
+
+%%------------------------------------------------------------------ 表の罫線
+%% \toprule などを，太さだけを変えた\hline として定義する（booktabsは使わない）．
+%% 罫線の前後にアキは入れない．罫線と中身とのアキと，罫線を挟んだ行送りは，
+%% jacellmidの設定（下の\jcm@tablesetup）で決める．
+%% jacellmidの罫線の太さの相殺は\hline に仕掛けてあるので，この罫線にも相殺が効く．
+\newdimen\jcm@normalrule \jcm@normalrule=\arrayrulewidth
+\newdimen\jcm@heavyrule  \jcm@heavyrule=.08em
+\newdimen\jcm@lightrule  \jcm@lightrule=.05em
+\newcommand\jcm@rule[1]{% #1=太さ
+  \noalign{\global\arrayrulewidth#1}%
+  \hline
+  \noalign{\global\arrayrulewidth\jcm@normalrule}}
+\newcommand\toprule   {\jcm@rule\jcm@heavyrule}
+\newcommand\midrule   {\jcm@rule\jcm@lightrule}
+\newcommand\bottomrule{\jcm@rule\jcm@heavyrule}
+
+%%------------------------------------------------------------------ 表と図
+%% 表も図もフロートにしない（直前の説明と対になっているので，離れた所へ送らない）．
+%% 題と本体は同じページに置く（いったん\vbox に取ってから出す）．
+%% \label は\box を出したあとに置く（\vbox の中に置くとページ番号がずれる）．
+%%   \begin{jcmcenter}{ラベル}{題}  … 表．題は上
+%%   \begin{jcmfigure}{ラベル}{題}  … 図（見本）．題は下
+%%
+%% 題は，1行に収まるときは中央に置き，収まらないときは行頭をそろえて折り返す
+%% （\centering のまま折り返すと，2行目が中央に来る）．収まるかどうかは，いちど\hbox に
+%% 組んで幅を見る．折り返すときは，左のグルーだけを0にする．右は\centering のグルーを
+%% 残して，行末を成り行きにする（両端をそろえると，1行目の和欧文間のアキが伸びる）
+\newcommand\jcm@caption[2]{% #1=「表1」など #2=題
+  \begingroup\small
+  \setbox\z@\hbox{\jcm@head{#1}\enspace #2}%
+  \ifdim\wd\z@>\hsize
+    \leftskip\z@skip
+  \fi
+  \noindent\jcm@head{#1}\enspace #2\par
+  \endgroup}
+%% 説明用の表（jcmcenterの中の表）は，jacellmidの設定で組む．罫線と中身とのアキは
+%% rulesepで決め，横罫線の太さは相殺する（罫線を挟んでも行送りが変わらない）．
+%% 見本と実測（\jcmdsample など）はjcmcenterの外に置くので，この設定の影響を受けない
+\newcommand\jcm@tablesetup{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw,rulecompensate}}
+\newbox\jcm@tabbox
+\newenvironment{jcmcenter}[2]
+  {\par\addvspace{\baselineskip}%
+   \def\jcm@tablabel{#1}%
+   \refstepcounter{table}%
+   \setbox\jcm@tabbox\vbox\bgroup
+   \centering
+   \jcm@tablesetup
+   \jcm@caption{\jcm@tablename\thetable}{#2}%
+   \addvspace{.3\baselineskip}}
+  {\egroup
+   \noindent\box\jcm@tabbox
+   \expandafter\label\expandafter{\jcm@tablabel}%
+   \par\addvspace{\baselineskip}}
+\newenvironment{jcmfigure}[2]
+  {\par\addvspace{\baselineskip}%
+   \def\jcm@tablabel{#1}\def\jcm@figtitle{#2}%
+   \refstepcounter{figure}%
+   \setbox\jcm@tabbox\vbox\bgroup
+   \centering}
+  {\par\addvspace{.5\baselineskip}%
+   \jcm@caption{\jcm@figurename\thefigure}{\jcm@figtitle}%
+   \egroup
+   \noindent\box\jcm@tabbox
+   \expandafter\label\expandafter{\jcm@tablabel}%
+   \par\addvspace{\baselineskip}}
+
+%%------------------------------------------------------------------ 見本と実測
+%% \jcmdsample{名前}{設定}{表}：設定のもとで表を組み，測って，その場に置く
+%% \jcmdmeasure{名前}{設定}{表}：組んで測るだけ（置かない）
+\newbox\jcmd@box
+\newcommand\jcmd@set[3]{%
+  #2\setbox\jcmd@box\hbox{#3}%
+  \directlua{jcmdoc.analyze(\number\jcmd@box, "#1")}}
+\newcommand\jcmdsample[3]{%
+  \begingroup\jcmd@set{#1}{#2}{#3}\leavevmode\box\jcmd@box\endgroup}
+\newcommand\jcmdmeasure[3]{%
+  \begingroup\jcmd@set{#1}{#2}{#3}\endgroup}
+
+%% \jcmdval[桁数]{名前}{式}：測った値をptで書く（単位つき）．\jcmdnum は数だけ
+%%   式はLuaの式．r[行].ht，r[行].c[列].diff，pitch[行]，rules[本].mid，totalなど．
+%%   D('名前')で，ほかの名前で測った表を参照できる．「%」「#」「~」は書けない
+\newcommand\jcmdval[3][3]{\directlua{jcmdoc.val("#2", "#3", #1, "pt")}}
+\newcommand\jcmdnum[3][3]{\directlua{jcmdoc.val("#2", "#3", #1, "")}}
+%% \jcmddim[桁数]{寸法}：TeXの寸法をptで書く
+\newcommand\jcmddim[2][3]{\directlua{jcmdoc.dim(\number\dimexpr#2\relax, #1, "pt")}}
+%% \jcmdexpect{名前}{式}{寸法}：測った値が寸法に合うかを確かめる（何も書かない）．
+%% 合わなければログに「jcmdoc: MISMATCH」と書く
+\newcommand\jcmdexpect[4][131]{%
+  \directlua{jcmdoc.expect("#2", "#3", \number\dimexpr#4\relax, #1)}}
+
+%% 別の文書で測った値（booktabsと併用したとき，(u)pTeXで組んだとき）．
+%% jacellmid-doc-booktabs.texとjacellmid-doc-uptex.texが.datに書き出したものを読む．
+%%   \jcmdata{キー}：値を書く．なければ「??」と書き，ログに「jcmdoc: MISMATCH」と書く
+%%   .datの値は「1.724pt」の形．書くときに，数と単位の間に\, を入れる（\jcmdval などと同じ形）
+\def\jcmd@unit#1pt#2\@nil{#1\if\relax\detokenize{#2}\relax\else\,pt\fi}
+\newcommand\jcmdatadef[2]{\expandafter\gdef\csname jcmdata@#1\endcsname{\jcmd@unit#2pt\@nil}}
+\newcommand\jcmdata[1]{%
+  \@ifundefined{jcmdata@#1}%
+    {??\directlua{texio.write_nl("log", "jcmdoc: MISMATCH data #1：値がない")}}%
+    {\csname jcmdata@#1\endcsname}}
+\InputIfFileExists{jacellmid-doc-booktabs.dat}{}{}
+\InputIfFileExists{jacellmid-doc-uptex.dat}{}{}
+
+%% 見本を横に並べる．題は上に置く．
+%% 題の行には支柱を入れ，行間のグルーを入れない（題の深さは和文と等幅の欧文とで違うので，
+%% そのままでは，並べた見本の上端が題の字によって上下する）
+\newcommand\jcmd@col[3]{%
+  \begin{minipage}[t]{#1}\centering
+    {\small\jcm@head{#2}\strut\par}\nointerlineskip\vskip.3\baselineskip
+    #3\par
+  \end{minipage}}
+\newcommand\jcmdtwo[4]{%
+  \noindent\jcmd@col{.46\linewidth}{#1}{#2}\hfill\jcmd@col{.46\linewidth}{#3}{#4}\par}
+\newcommand\jcmdthree[6]{%
+  \noindent\jcmd@col{.31\linewidth}{#1}{#2}\hfill\jcmd@col{.31\linewidth}{#3}{#4}\hfill
+  \jcmd@col{.31\linewidth}{#5}{#6}\par}
+
+%% \jcmdzoom[倍率]{名前}{設定}{表}：組んだ表を拡大し，行の中央（破線）と，
+%% 各セルの最初の和文のボディー（細い枠）とその中央（太い線）を重ねて描く．
+%% \jcmdzoomwith に何を重ねるかを書く（center，body，base，ink．inkはインク境界とその中央）
+\definecolor{jcmdrow}{HTML}{C0392B}
+\definecolor{jcmdbody}{HTML}{2F6DB5}
+\definecolor{jcmdink}{HTML}{D9822B}
+\tikzset{
+  jcmd rowcenter/.style={draw=jcmdrow, line width=.5pt, densely dashed},
+  jcmd body/.style={draw=jcmdbody, line width=.3pt},
+  jcmd bodycenter/.style={draw=jcmdbody, line width=.9pt},
+  jcmd base/.style={draw=black!55, line width=.3pt, dotted},
+  jcmd ink/.style={draw=jcmdink, line width=.3pt, densely dotted},
+  jcmd inkcenter/.style={draw=jcmdink, line width=.9pt},
+}
+%% 図のベースラインは下端に置く（tikzpictureの既定）．上端に置くと行の高さが0になり，
+%% \jcmdtwo などの題とのあいだに行送りのグルーが入って，\jcmdsample の見本より離れる
+\newcommand\jcmdzoomwith{center,body}
+\newcommand\jcmdzoom[4][4]{%
+  \begingroup\jcmd@set{#2}{#3}{#4}%
+  \begin{tikzpicture}[x=1pt,y=-1pt]
+    \node[anchor=north west,inner sep=0pt,outer sep=0pt] at (0,0)
+      {\scalebox{#1}{\copy\jcmd@box}};
+    \directlua{jcmdoc.overlay("#2", #1, "\jcmdzoomwith")}
+  \end{tikzpicture}\endgroup}
+
+%%------------------------------------------------------------------ 定義・命題・証明
+%% \begin{stmt}[名前]{種類}：定義，例，補題，命題，注意などの文
+\newcounter{stmt}
+\newenvironment{stmt}[2][]{%
+  \par\addvspace{.5\baselineskip}\refstepcounter{stmt}%
+  \noindent
+  \ifjcm@en
+    \jcm@head{#2~\thestmt}\if\relax\detokenize{#1}\relax\else\ (#1)\fi
+  \else
+    \jcm@head{#2\thestmt}\if\relax\detokenize{#1}\relax\else （#1）\fi
+  \fi
+  \hspace{1\zw}\ignorespaces}
+  {\par\addvspace{.5\baselineskip}}
+\newenvironment{shoumei}{%
+  \par\noindent\jcm@head{\ifjcm@en Proof\else 証明\fi}\hspace{1\zw}\ignorespaces}
+  {\unskip\nobreak\hfill □\par\addvspace{.5\baselineskip}}
+%% 地の文の小見出し
+\newcommand\komidashi[1]{\par\addvspace{.5\baselineskip}%
+  \noindent\jcm@head{#1}\hspace{1\zw}\ignorespaces}
+
+\endinput

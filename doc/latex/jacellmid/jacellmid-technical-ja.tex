@@ -1,0 +1,755 @@
+% !TEX program = lualatex
+%% jacellmid-technical-ja.tex：jacellmidパッケージの技術編（仕組み，フックとコールバック，検証）
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% LuaLaTeXで2回組む．先にjacellmid-doc-uptex.tex（upLaTeX）を組んでおくこと
+%% （./run.sh docがまとめて行う）．
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage{jacellmid-doc}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={jacellmidパッケージ 技術編},pdfauthor={木枝祐介}}
+
+\newcommand\TabOne{\begin{tabular}{|c|}\hline 和文\\\hline\end{tabular}}
+\newbox\kanbox
+
+\title{\pkg{jacellmid}パッケージ\\[.5\baselineskip]
+  \large 表のセルの中で和文を天地中央に置く\\[.3\baselineskip]
+  \normalsize 技術編}
+\author{木枝祐介}
+\date{v20261215.0}
+
+\begin{document}
+\maketitle
+\jacellmidmeasure
+
+\pkg{jacellmid}の仕組みを述べる．
+表の行の中央と和文のボディーの中心との差を求めて，\hologo{LuaTeX}-jaではセルの中身を，(u)\pTeX{}では行の枠を動かすこと，行のセルが出そろった時点で行を調べて置き直すこと（\hologo{LuaTeX}），セルと横罫線とのアキ，横罫線の太さの相殺，設定を表ごとに評価し直す仕組み，古い\pkg{array}のための定義，検証の方法を扱う．
+使い方はマニュアル（\texttt{jacellmid-ja.pdf}），体裁の判断はタイポグラフィ編（\texttt{jacellmid-typography-ja.pdf}），手順の性質の証明は理論編（\texttt{jacellmid-theory-ja.pdf}）にある．
+
+数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに測って出している．
+
+\tableofcontents
+
+\section{概要}
+
+\subsection{動作環境}
+
+\begin{itemize}
+  \item \hologo{LaTeX} 2022-06-01以降（\cs{DeclareKeys}，\cs{ProcessKeyOptions}，フックの仕組み）．
+  \item \hologo{LuaTeX}と\hologo{LuaTeX}-ja，または(u)\pTeX{}．
+  \item \pkg{array}．
+    2026-06-01（v2.7b）のフックがあれば使い，なければ内部のマクロに処理を足す（\ref{sec:oldarray}節）．
+\end{itemize}
+読み込むパッケージは\pkg{array}だけである．
+Luaからほかのファイルを読み込むこともしない．
+エンジンは，\cs{directlua}があれば\hologo{LuaTeX}，なくて\cs{kanjiskip}があれば\pTeX{}系と判定する（\hologo{LuaTeX}-jaも\cs{kanjiskip}を定義するので，\hologo{LuaTeX}を先に見る）．
+
+\subsection{ファイル}
+
+\begin{jcmcenter}{tab:files}{ファイルと役割}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.58\linewidth}}
+\toprule
+  ファイル & 役割\\\midrule
+  \texttt{jacellmid.sty} & キーと命令，設定を表ごとに評価し直す仕組み，ボディーの測定，\cs{hline}の置き換え，エンジンと\pkg{array}の世代の判別\\
+  \texttt{jacellmid-luatex.def} & \hologo{LuaTeX}-ja用．ずらす量を\hologo{LuaTeX}-jaに設定する．Luaの読み込みと，コールバックの出し入れ\\
+  \texttt{jacellmid-ptex.def} & (u)\pTeX{}用．支柱の高さと深さの配分を変える\\
+  \texttt{jacellmid-oldarray.def} & フックのない\pkg{array}に，同じ位置の処理を足す\\
+  \texttt{jacellmid.lua} & 行のセルが出そろった時点の処理（Luaのテーブル\texttt{jacellmid}）\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{使うフックとコールバック}
+
+\begin{jcmcenter}{tab:hooks}{使うフックとコールバック}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.56\linewidth}}
+\toprule
+  名前 & すること\\\midrule
+  \texttt{tbl/init}（\pkg{array}） & 表ごとに，設定を評価し直し，ずらす量を求める．(u)\pTeX{}では支柱の配分を変える\\
+  \texttt{tbl/cell/init}（\pkg{array}） & セルごとに，ずらす量を\hologo{LuaTeX}-jaに設定する\\
+  \texttt{env/}\meta{環境名}\texttt{/before}，\texttt{/after} & 対象の環境の前後で，コールバックを登録し，外す（\hologo{LuaTeX}）\\
+  \texttt{hpack\_filter}（\hologo{LuaTeX}） & 行が1つの箱に組まれる直前に，行を調べて置き直す\\
+  \cs{AtBeginDocument} & \cs{hline}を置き換える．古い\pkg{array}のマクロに処理を足す\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\section{原理}
+\label{sec:principle}
+
+\subsection{支柱とボディー}
+
+\hologo{LaTeX}の表（\pkg{array}）は，表ごとに支柱の箱\cs{@arstrutbox}を作る．
+高さは\cs{arraystretch}$\times$（\cs{ht}\cs{strutbox}$+$\cs{extrarowheight}），深さは\cs{arraystretch}$\times$\cs{dp}\cs{strutbox}で，幅は0である．
+各行の先頭のセルにその写し（\cs{@arstrut}）が入るので，中身が支柱より低い行の高さと深さは，支柱と同じになる．
+セルの中身はベースラインの上に置かれる．
+
+行の中央（行の上端と下端の中央）はベースラインから$(\text{支柱の高さ}-\text{支柱の深さ})/2$だけ上にある．
+和文のボディーの中心はベースラインから$(\text{ボディーの高さ}-\text{ボディーの深さ})/2$だけ上にある．
+この2つの差が，動かす量$\delta$である（下向きを正とする）．
+\[
+  \delta=\frac{\text{ボディーの高さ}-\text{ボディーの深さ}}{2}
+        -\frac{\text{支柱の高さ}-\text{支柱の深さ}}{2}
+\]
+
+\setbox\kanbox\hbox{漢}%
+%% 表の中では\baselineskip が0になるので，値をここで取っておく
+\edef\jcmbaselineskip{\the\dimexpr\baselineskip\relax}%
+\begin{jcmcenter}{tab:basic}{この文書の本文での値}
+\begin{tabular}{lr}
+\toprule
+  量 & 値\\\midrule
+  \cs{baselineskip} & \jcmddim[5]{\jcmbaselineskip}\\
+  支柱の高さ（\cs{ht}\cs{strutbox}） & \jcmddim[5]{\ht\strutbox}\\
+  支柱の深さ（\cs{dp}\cs{strutbox}） & \jcmddim[5]{\dp\strutbox}\\
+  行の中央の，ベースラインからの高さ & \jcmddim[5]{(\ht\strutbox-\dp\strutbox)/2}\\
+  全角（\cs{zw}） & \jcmddim[5]{\zw}\\
+  ボディーの高さ（\verb|\hbox{漢}|の高さ） & \jcmddim[5]{\ht\kanbox}\\
+  ボディーの深さ（同じく深さ） & \jcmddim[5]{\dp\kanbox}\\
+  ボディーの中心の，ベースラインからの高さ & \jcmddim[5]{(\ht\kanbox-\dp\kanbox)/2}\\
+  $\delta$（\cs{arraystretch}が1のとき） & \jcmddim[5]{(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\begin{jcmfigure}{fig:principle}{1つのセル（6倍に拡大．点線はベースライン，破線は行の中央，枠はボディー，太い線はその中央）}
+\renewcommand\jcmdzoomwith{center,body,base}%
+\jcmdtwo{読み込まない}{\jcmdzoom[6]{pr0}{\jacellmiddisable}{\TabOne}}
+        {読み込む}{\jcmdzoom[6]{pr1}{}{\TabOne}}
+\end{jcmfigure}
+
+図\ref{fig:principle}のセルで，ボディーの中心と行の中央との差は，読み込まないとき\jcmdval{pr0}{r[1].c[1].diff}，読み込んだとき\jcmdval{pr1}{r[1].c[1].diff}である．
+\jcmdexpect{pr0}{r[1].c[1].diff}{\dimexpr(\ht\kanbox-\dp\kanbox)/2-(\ht\strutbox-\dp\strutbox)/2\relax}%
+\jcmdexpect{pr1}{r[1].c[1].diff}{0pt}%
+
+\subsection{$\delta$の符号}
+
+行の中央の高さは\cs{arraystretch}に比例し，ボディーの中心は変わらない．
+そのため，$\delta$の符号は\cs{arraystretch}によって変わる（表\ref{tab:stretch}）．
+$\delta$が0になる\cs{arraystretch}は，クラス，字の大きさ，JFM，\cs{extrarowheight}で変わる．
+\pkg{jacellmid}は表ごとに\cs{@arstrutbox}から$\delta$を求める．
+
+\jcmdmeasure{st10}{\jacellmiddisable\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{st12}{\jacellmiddisable\renewcommand\arraystretch{1.2}}{\TabOne}%
+\jcmdmeasure{st15}{\jacellmiddisable\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{st20}{\jacellmiddisable\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{st30}{\jacellmiddisable\renewcommand\arraystretch{3.0}}{\TabOne}%
+\jcmdmeasure{on10}{\renewcommand\arraystretch{1.0}}{\TabOne}%
+\jcmdmeasure{on12}{\renewcommand\arraystretch{1.2}}{\TabOne}%
+\jcmdmeasure{on15}{\renewcommand\arraystretch{1.5}}{\TabOne}%
+\jcmdmeasure{on20}{\renewcommand\arraystretch{2.0}}{\TabOne}%
+\jcmdmeasure{on30}{\renewcommand\arraystretch{3.0}}{\TabOne}%
+\begin{jcmcenter}{tab:stretch}{\cs{arraystretch}と，行の中央，ボディーの中心（ベースラインからの高さ）}
+\begin{tabular}{rrrrr}
+\toprule
+  \cs{arraystretch} & 行の中央 & ボディーの中心 & 差（読み込まない） & 差（読み込む）\\\midrule
+  1.0 & \jcmdval{st10}{r[1].center} & \jcmdval{st10}{r[1].c[1].jac} & \jcmdval{st10}{r[1].c[1].diff} & \jcmdval{on10}{r[1].c[1].diff}\\
+  1.2 & \jcmdval{st12}{r[1].center} & \jcmdval{st12}{r[1].c[1].jac} & \jcmdval{st12}{r[1].c[1].diff} & \jcmdval{on12}{r[1].c[1].diff}\\
+  1.5 & \jcmdval{st15}{r[1].center} & \jcmdval{st15}{r[1].c[1].jac} & \jcmdval{st15}{r[1].c[1].diff} & \jcmdval{on15}{r[1].c[1].diff}\\
+  2.0 & \jcmdval{st20}{r[1].center} & \jcmdval{st20}{r[1].c[1].jac} & \jcmdval{st20}{r[1].c[1].diff} & \jcmdval{on20}{r[1].c[1].diff}\\
+  3.0 & \jcmdval{st30}{r[1].center} & \jcmdval{st30}{r[1].c[1].jac} & \jcmdval{st30}{r[1].c[1].diff} & \jcmdval{on30}{r[1].c[1].diff}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+\jcmdexpect{on10}{r[1].c[1].diff}{0pt}\jcmdexpect{on12}{r[1].c[1].diff}{0pt}%
+\jcmdexpect{on15}{r[1].c[1].diff}{0pt}\jcmdexpect{on20}{r[1].c[1].diff}{0pt}%
+\jcmdexpect{on30}{r[1].c[1].diff}{0pt}%
+
+\subsection{2つの層}
+
+処理は2つの層に分かれる．
+\begin{itemize}
+  \item \kyocho{マクロの層}：セルを組む前に，支柱から$\delta$を求めて効かせる．
+    支柱だけで高さの決まる行は，これで行の中央に配置される．
+    手段はエンジンで違う（\ref{sec:macro-lua}節，\ref{sec:macro-ptex}節）．
+  \item \kyocho{ノードの層}（\hologo{LuaTeX}だけ）：行のセルが出そろった時点で，行を調べて置き直す（\ref{sec:node}節）．
+    行の高さが中身で決まる行，セルごとに字の大きさの違う行，横罫線とのアキは，セルを組む時点ではわからない量で決まるので，この層で扱う．
+\end{itemize}
+ソースのコメントでは，マクロの層を「経路A」（(u)\pTeX{}の方法をA-1，\hologo{LuaTeX}-jaの方法をA-2），ノードの層を「経路B」と呼んでいる．
+
+\section{マクロの層：\protect\hologo{LuaTeX}-ja}
+\label{sec:macro-lua}
+
+\subsection{求める所と，効かせる所}
+
+$\delta$は\texttt{tbl/init}で求め，\texttt{tbl/cell/init}で効かせる．
+\begin{itemize}
+  \item \texttt{tbl/init}は，\cs{@array}が\cs{@arstrutbox}を作った後，\cs{halign}を始める前に，表の環境のグループの中で走る．
+    ここで\cs{@arstrutbox}を読むので，\cs{arraystretch}と\cs{extrarowheight}は織り込み済みである．
+  \item \texttt{tbl/cell/init}で，\hologo{LuaTeX}-jaの\texttt{yjabaselineshift}（和文）と\texttt{yalbaselineshift}（欧文）に，同じ$\delta$を設定する．
+    正の値で下がる．
+\end{itemize}
+\begin{code}
+\newcommand*\jacellmid@calc{%
+  \jacellmidmeasure
+  \jacellmiddelta=\dimexpr
+      \jacellmidcenter-(\ht\@arstrutbox-\dp\@arstrutbox)/2\relax}
+\newcommand*\jacellmid@set[1]{%
+  \ltjsetparameter{yjabaselineshift=#1,yalbaselineshift=#1}}
+\end{code}
+
+\jcmdmeasure{d30}{\jacellmiddisable\renewcommand\arraystretch{3}}{\TabOne}%
+$\delta$を\texttt{tbl/init}で効かせると，表の全体が動く．
+\cs{@array}は，\texttt{tbl/init}の後で表の箱を数式の軸に合わせて置く．
+\hologo{LuaTeX}-jaは，ベースラインを動かすと数式の軸も動かすので，表の全体がまわりの本文に対して$\delta$だけ動く（\cs{arraystretch}が3なら，$\delta$は\jcmdval{d30}{r[1].c[1].diff}）．
+セルの中で設定すれば，セルの外には及ばない．
+
+和文と欧文の両方に同じ値を設定するので，和欧混植のセルで，和文と欧文のベースラインの関係は変わらない．
+
+\subsection{ボディーの測り方}
+
+\cs{jacellmidmeasure}は，\opt{refchar}の字（既定は「漢」）を箱に組み，箱の高さと深さから，ボディーの中心（\cs{jacellmidcenter}）と大きさ（\cs{jacellmidbody}）を求める．
+JFMの値は見ない．
+JFMによってボディーの高さと深さの比は違い，高さと深さの和が全角にならないものもあるので，値を決め打ちにしない．
+
+測る前に，ベースラインのずらしを0に戻す．
+入れ子の表では，外側の表の$\delta$が効いたまま内側の表の\texttt{tbl/init}が走る．
+そのまま測ると，箱の高さと深さが外側の$\delta$だけずれた値になり，内側の$\delta$が誤る．
+測定はグループの中で行い，結果だけを外へ持ち出す．
+
+\subsection{ベースラインのずらしで動くもの}
+
+\hologo{LuaTeX}-jaのベースラインのずらしは，字の位置（グリフの\texttt{yoffset}）を変える．
+箱や罫線は，そのままでは動かない（表\ref{tab:moves}）．
+
+\begin{jcmcenter}{tab:moves}{ベースラインのずらしで動くもの，動かないもの}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.62\linewidth}l}
+\toprule
+  対象 & 動くか\\\midrule
+  和文と欧文の字 & 動く\\
+  \hologo{LuaTeX}-jaが和文を置くために作る箱 & 動く\\
+  数式 & 動く\\
+  数式の軸に合わせて置かれるもの（\verb|\parbox[c]|，\verb|minipage[c]|，入れ子の\texttt{tabular}） & 動く\\
+  利用者が作った箱（\cs{rule}，\cs{fbox}など） & 動かない\\
+  支柱（\cs{@arstrut}），罫線，\pkg{colortbl}の塗り & 動かない\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+行の高さと深さは支柱が決め，支柱は動かない．
+中身が支柱の範囲に収まっているかぎり，行の高さと深さは変わらず，表の高さ，罫線の位置，塗りの範囲，列幅も変わらない．
+字が支柱より高いセル（セルの中で字を大きくしたときなど）では，字を動かした分だけ行の高さが変わりうる．
+
+\subsection{縦組}
+
+\texttt{tbl/init}で組方向を調べ，横組（\verb|\ltjgetparameter{direction}|が4）のときだけ$\delta$を求める．
+縦組では$\delta$は0のままで，何も動かない．
+
+\section{マクロの層：(u)\protect\pTeX{}}
+\label{sec:macro-ptex}
+
+(u)\pTeX{}の\cs{ybaselineshift}は，欧文のベースラインだけを動かす（表\ref{tab:ybaseline}）．
+和文のベースラインを動かす機能はない．
+
+\begin{jcmcenter}{tab:ybaseline}{(u)\pTeX{}の\cs{ybaselineshift}と箱の大きさ（\upLaTeX{}，\pkg{jlreq}，10\,pt）}
+\begin{tabular}{lll}
+\toprule
+  箱 & \cs{ybaselineshift}が0\,pt & \cs{ybaselineshift}が$-2$\,pt\\\midrule
+  \verb|\hbox{漢}| & 高さ\jcmdata{up.kan.ht.0}，深さ\jcmdata{up.kan.dp.0} & 高さ\jcmdata{up.kan.ht.2}，深さ\jcmdata{up.kan.dp.2}\\
+  \verb|\hbox{Mg}| & 高さ\jcmdata{up.mg.ht.0}，深さ\jcmdata{up.mg.dp.0} & 高さ\jcmdata{up.mg.ht.2}，深さ\jcmdata{up.mg.dp.2}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+そこで(u)\pTeX{}では，中身を動かす代わりに，支柱の高さと深さの配分を変える．
+支柱の高さと深さの和$T$は変えず，行の中央がボディーの中心に来るようにする．
+ボディーの中心の高さを$c$として，
+\[
+  \text{新しい高さ}=\frac{T}{2}+c,\qquad \text{新しい深さ}=\frac{T}{2}-c
+\]
+とする．
+\texttt{tbl/init}で\cs{@arstrutbox}を作り直すので，その後の各行の支柱はこの配分になる．
+\begin{code}
+\newcommand*\jacellmid@resplit{%
+  \jacellmid@calc
+  \jacellmid@total=\dimexpr\ht\@arstrutbox+\dp\@arstrutbox\relax
+  \jacellmid@applysep
+  \setbox\@arstrutbox\hbox{\vrule
+    \@height\dimexpr\jacellmid@total/2+\jacellmidcenter\relax
+    \@depth \dimexpr\jacellmid@total/2-\jacellmidcenter\relax
+    \@width\z@}}
+\end{code}
+
+この方法では，中身はベースラインの上から動かず，行の上端と下端（横罫線，塗り）が動く．
+支柱の高さと深さの和は変わらないので，表の高さは変わらない．
+行ごとの中身は調べられないので，ノードの層にあたる処理はない．
+\cs{jacellmidon}と\cs{jacellmidoff}は何もせず，初めに使われたときに警告を出す．
+横組（\cs{ifydir}）のときだけ働き，縦組では何もしない．
+
+\cs{hbox}\verb|{漢}|の大きさは，\hologo{LuaTeX}-jaで高さ\jcmddim[5]{\ht\kanbox}，深さ\jcmddim[5]{\dp\kanbox}，\upLaTeX{}で高さ\jcmdata{up.kan.ht.0}，深さ\jcmdata{up.kan.dp.0}である（どちらも\pkg{jlreq}，10\,pt）．
+
+\section{ノードの層}
+\label{sec:node}
+
+\subsection{行を捕まえる：\texttt{hpack\_filter}の\texttt{fin\_row}}
+
+\cs{halign}は，行のセルが出そろうと，それらを1つの\cs{hbox}に組む．
+\hologo{LuaTeX}は，このとき\texttt{hpack\_filter}を，第2引数（\texttt{groupcode}）を\texttt{"fin\_row"}として呼ぶ．
+\pkg{jacellmid}は，ここで行を調べる．
+\texttt{tabular}でも，数式の中の\texttt{array}でも，\pkg{longtable}でも，同じように呼ばれる．
+
+\texttt{hpack\_filter}は，\hologo{LaTeX}のコールバックの管理（\texttt{luatexbase}）で，複数の関数を登録できる種類である．
+行が縦の並びに加わる直前に呼ばれる\texttt{append\_to\_vlist\_filter}でも行は捕まえられるが，こちらは関数を1つしか登録できない種類で，\hologo{LuaTeX}-jaが使っている．
+
+この時点の状態は次のとおりである．
+\begin{itemize}
+  \item 渡されるのは，行のセルと，その間のグルーの並びである．
+    行の箱はまだない．
+  \item セルは\texttt{unset}という種類のノードである（\texttt{hlist}ではない）．
+    \texttt{unset}には\texttt{shift}がない．
+    行やセルを表す\texttt{subtype}も，まだ付いていない．
+  \item セルの高さと深さは決まっている．
+    幅と，グルーの伸び縮みは決まっていない．
+\end{itemize}
+行の高さと深さは，\hologo{TeX}が行を組むときと同じ規則で，自分で求める．
+行の直下の箱と罫線の高さの最大と，深さの最大である（0より小さくはならない）．
+
+\subsection{行を伸ばす}
+
+行の高さと深さはこの後で\hologo{TeX}がセルの最大から決める．
+行を伸ばすときは，行の最初のセルの高さと深さを，伸ばした後の値にしておく．
+表を組み終えるとき（\texttt{fin\_align}）に，セルの高さと深さは行のものに置き換えられるので，どのセルを大きくしても結果は同じである．
+セルの中の縦罫線と塗り（高さと深さを指定しない罫線）は，置き換えられた後のセルの大きさに従って伸びる．
+\begin{code}
+local function filter(head, groupcode)
+  if groupcode == "fin_row" and jacellmid.mode ~= "off" then
+    local h, d, first = row_dims(head)
+    if first then
+      local row = { head = head, height = h, depth = d }
+      process_row(row)
+      if row.height > h then first.height = row.height end
+      if row.depth  > d then first.depth  = row.depth  end
+    end
+  end
+  return head
+end
+\end{code}
+
+\subsection{登録と解除}
+
+コールバックは対象の環境（\opt{env}）の中でだけ登録する．
+\texttt{env/}\meta{環境名}\texttt{/before}で登録し，\texttt{/after}で外す．
+入れ子はLuaの側で数え，いちばん外の環境を出るときに外す．
+登録と解除は，\texttt{luatexbase.add\_to\_callback}と\texttt{luatexbase.remove\_from\_callback}で行う．
+\texttt{hpack\_filter}は\cs{hbox}を組むたびに呼ばれるので，表の外では登録しない．
+
+登録するときに，処理の種類を決める．
+\begin{jcmcenter}{tab:mode}{ノードの層の処理の種類}
+\begin{tabular}{ll}
+\toprule
+  条件 & 種類\\\midrule
+  無効（\cs{jacellmiddisable}） & \texttt{off}（何もしない）\\
+  横罫線とのアキが設定されている，または\opt{percell} & \texttt{all}（すべての行を調べる）\\
+  \opt{tall=true}（既定） & \texttt{tall}（支柱より高い行だけを置き直す）\\
+  \opt{tall=false} & \texttt{off}\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{行の処理}
+
+1つの行について，次の順に処理する（\texttt{jacellmid.lua}の\texttt{process\_row}）．
+\begin{enumerate}
+  \item 行の支柱を探す．
+    行の最初のセルにある，幅が0で，高さと深さの指定された罫線である．
+    支柱のない行（\pkg{longtable}の罫線だけの行など）は何もしない．
+  \item 横罫線とのアキが設定されていれば，\ref{sec:sep}節の手順で，行の高さと深さを決め，中身を動かして終わる（\texttt{process\_row\_sep}）．
+  \item 行の高さと深さの和が，支柱の高さと深さの和より大きければ（0.01\,ptを超える差），背の高い行とする．
+    背の高い行でなく，種類が\texttt{all}でもなければ，ここで終わる．
+  \item 目標の高さを決める．
+    背の高い行では行の中央，そうでない行では支柱の中央である．
+  \item 中身を動かす（\ref{sec:move}節）．
+\end{enumerate}
+
+\subsection{中身を動かす}
+\label{sec:move}
+
+動かすのはセルの直下にあるものである．
+\begin{jcmcenter}{tab:move}{動かすものと，動かし方}
+\begin{tabular}{ll}
+\toprule
+  ノード & 扱い\\\midrule
+  字（\texttt{glyph}） & \texttt{yoffset}に加える（上が正）\\
+  箱（\texttt{hlist}，\texttt{vlist}） & \texttt{shift}から引く（下が正）\\
+  行分割の候補（\texttt{disc}） & 中の\texttt{pre}，\texttt{post}，\texttt{replace}も同じように動かす\\
+  罫線（\texttt{rule}） & 動かさない\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+罫線，\pkg{colortbl}の塗り，支柱は，どれも\texttt{rule}なので，動かない．
+「-」を書いた所は\texttt{disc}になり，見えているハイフンの字は\texttt{replace}の中にある．
+\texttt{disc}の中を動かさないと，ハイフンだけが元の高さに残る．
+
+セルの「いまの中心」は，セルの中で最初に見つかる，ベースラインの上にある和文の字から求める．
+その字のフォントのJFMからボディーの高さと深さを引き，字の位置のずれを加える．
+\begin{code}
+local fmt = luatexja.jfont.font_metric_table[glyph.font]
+local ct  = fmt.chars[glyph.char] or 0
+local m   = fmt.char_type[ct]      -- m.height，m.depth（sp．字の大きさを掛けた値）
+\end{code}
+字のノードの\texttt{height}と\texttt{depth}はインク境界の値で，ボディーの値ではない．
+ボディーはJFMから引く．
+フォントごとに引くので，セルごとに字の大きさが違っても，その大きさのボディーが得られる（\opt{percell}）．
+
+「ベースラインの上にある」とは，その字までの箱のずれの和が，0か，$-\delta$に等しいことを言う．
+上付き，下付き，\cs{raisebox}の中の字は，これに当たらない．
+$-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ，\hologo{LuaTeX}-jaがその箱を$\delta$だけ下げるからである．
+
+\opt{baseline}によって，動かす量の決め方が違う．
+\begin{itemize}
+  \item \opt{baseline=cell}：セルごとに，目標といまの中心との差だけ動かす．
+    和文のないセルは動かさない．
+    動かした結果，セルの中身（字と箱．罫線は除く）が行の上端か下端を越えるときは，越えない所までに詰める．
+    行の高さを決めているセルは，これで動かなくなる．
+  \item \opt{baseline=row}（既定）：文字を含むセルを集め，行の中で最初に見つかった「いまの中心」と目標との差を，動かす量の候補とする．
+    集めたセルのどれも，行の上端と下端を越えない範囲に，その量を詰める．
+    集めたセルのすべてを，同じ量だけ動かす．
+    文字を含まないセル（\cs{rule}や図だけのセル）は集めない．
+\end{itemize}
+横罫線とのアキを設定した行では，動かすセルの決め方は同じで，動かす量を詰める範囲を，\ref{sec:sep}節のとおりに決める．
+
+\section{横罫線とのアキ}
+\label{sec:sep}
+
+\opt{rulesep}（上と下の値を$\alpha$，$\beta$と書く），\opt{overhang}（$\omega$），\opt{inksep}（上と下の値を$\gamma^+$，$\gamma^-$と書く．設定がなければ$\alpha$，$\beta$）のどれかが設定された行は，\texttt{process\_row\_sep}が処理する．
+式と，その性質の証明は，理論編（\texttt{jacellmid-theory-ja.pdf}）の「横罫線とのアキ」の節にある．
+
+\subsection{中身の範囲の測り方}
+
+セルの中身について，上端と下端を求める（\texttt{body\_extent}，\texttt{list\_extent}）．
+\begin{jcmcenter}{tab:extent}{中身の範囲を測るときの，上端と下端}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.62\linewidth}}
+\toprule
+  ノード & 上端と下端\\\midrule
+  和文の字 & ボディー（JFMの高さと深さ）に，字の位置のずれを加えたもの\\
+  和文でない字 & インク境界（ノードの高さと深さ）に，字の位置のずれを加えたもの\\
+  箱（\texttt{hlist}，\texttt{vlist}） & 支柱を除いた外形（\texttt{box\_extent}）に，箱のずれを加えたもの\\
+  行分割の候補（\texttt{disc}） & \texttt{replace}の中身を同じように測る\\
+  罫線（\texttt{rule}） & セルの直下では数えない．箱の中では，幅が0でないものを数える\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+セルの直下の罫線は，縦罫線，\pkg{colortbl}の塗り，支柱なので，数えない（塗りを数えると，塗りのある行が必ず伸びる）．
+
+箱は中に入っている支柱（幅0の罫線）の分を除いて測る．
+\pkg{array}は，\texttt{p}列，\texttt{m}列，\texttt{b}列のセルを箱に組み，その1行目に高さが，最終行に深さが，表の支柱と同じ支柱を入れる．
+箱の外形で測ると，段落のセルは，支柱だけで高さの決まる行と同じ大きさに見える．
+\begin{itemize}
+  \item 横の箱：中身から，\hologo{TeX}がその箱を組むときの高さと深さを求める．
+    箱の高さ（深さ）がそれに一致すれば，幅0の罫線を除いた中身の範囲を，その側の値とする．
+    一致しなければ，箱の高さ（深さ）のままにする．
+    \cs{raisebox}に高さと深さを指定した箱，\cs{vphantom}，\cs{smash}，図は，一致しないので，外形のままになる．
+  \item 中身から高さと深さを求める規則は\hologo{LuaTeX}に合わせる．
+    字の高さには\texttt{yoffset}を足す．
+    字の深さからは，\texttt{yoffset}が正のときだけ，その分を引く．
+    下げた字の深さは，\hologo{LuaTeX}-jaが幅0の罫線で補っているので，罫線を含めて求めれば合う．
+  \item 箱の中の罫線：幅が0でなければ，見えるものとして数える（枠，画像，分数の横線）．
+    高さがrunningの罫線はその箱の高さと深さに従う．
+  \item 縦の箱：中身の位置は変えずに，先頭の箱と末尾の箱について，外形と，支柱を除いた外形との差を，上端と下端から引く．
+    末尾は，中身が箱の下端まで詰まっているとき（中身の高さの合計が箱の高さと深さの和に一致するとき）だけ引く．
+    先頭や末尾がグルーや罫線のときは，引かない．
+  \item 組み終えた表のセル（入れ子の表．\texttt{hlist}のsubtypeが5）は，高さと深さが行の値に置き換わっているので，一致するものとして扱う．
+  \item 描画や座標の変換の命令（\texttt{pdf\_literal}，\texttt{pdf\_setmatrix}，\texttt{pdf\_save}，\texttt{pdf\_restore}，\texttt{special}）を直下に含む箱は，中に入らず，外形のままにする．
+\end{itemize}
+こうして求めた範囲は箱の外形の内側にある．
+
+\subsection{段落の行}
+
+セルの中の縦の箱について，先頭と末尾にある横の箱が，段落の行（subtypeが1）か，表の行（subtypeが4）なら，そのベースラインの位置を記録する（\texttt{cell\_lines}，\texttt{vbox\_lines}）．
+行のすべてのセルにわたって，いちばん上の行の位置$y^+\ge 0$と，いちばん下の行の位置$y^-\le 0$を求める．
+段落のないセルだけの行では，どちらも0である．
+分数や上下の限界のような数式の縦の箱，先頭がグルーや罫線の箱は，行を持たないものとする．
+
+\subsection{行の高さと深さ}
+
+支柱の高さと深さを$h_s$，$d_s$，行間（支柱の高さと深さの和$-$ボディーの大きさ）の半分を$l$とする．
+行のセルが出そろった時点の行の高さと深さを，$h_0$，$d_0$とする．
+\begin{enumerate}
+  \item 一定の高さを，高さ$\max(h_s,\ y^++h_s-l+\alpha)$，深さ$\max(d_s,\ -y^-+d_s-l+\beta)$とする（行のベースラインでは支柱を下回らず，段落の行では，その行のボディーから$\alpha$，$\beta$の所まで）．
+    一定の大きさを，上へ$y^++h_s-l+\omega$，下へ$-y^-+d_s-l+\omega$の範囲とする．
+  \item 動かすセルを決める（\ref{sec:move}節と同じ）．
+    \opt{baseline=row}では，文字を含むセルの全体が1つのまとまり，\opt{baseline=cell}では，和文のあるセルのそれぞれが1つのまとまりである．
+  \item 動かさないセルから，行の高さと深さを求める．
+    $h_0$，一定の高さ，一定の大きさを上に超えたセルの上端に$\gamma^+$を足した高さの，最大を行の高さにする．
+    深さも同様に求める．
+  \item まとまりごとに，上と下に取る余白を決める．
+    まとまりの基準の和文を支柱の中央に置いたときに，まとまりが一定の大きさを上か下に超えるなら，上にも下にも$\gamma^\pm$を取る．
+    収まるなら，一定の高さと一定の大きさの差（$\gamma^\pm$より大きくはしない）を取る．
+    まとまりの大きさに上下の余白を足した長さが，行の高さと深さの和を超えるときは，超えた分を，高さと深さに半分ずつ足す．
+  \item まとまりごとに，基準の和文のボディーの中心が行の中央に配置される量を求め，まとまりが上下の余白を保つ範囲に詰めて，動かす．
+    まとまりの中に段落があるときは，いちばん上の行からいちばん下の行までの中央が，行の中央に配置される量にする．
+\end{enumerate}
+行の高さと深さは，$h_0$，$d_0$より小さくはならない．
+1回の計算で決まり，中身を動かした後に測り直すことはない．
+
+手順1で，段落の行に支柱の高さと深さを与えないのは，支柱を持たない段落（\cs{parbox}など）のためである．
+与えると，$\alpha$や$\beta$が行間の半分より小さいとき，そのような段落のある行が，中身と関係なく伸びる．
+支柱を持つ段落（\texttt{p}列など）では，行のセルが出そろった時点の行が，すでに支柱の分を含んでいる．
+
+手順4で，超えるまとまりの，超えていない側にも$\gamma^\pm$を取るのは，上と下の余白をそろえるためである．
+超える側だけに取ると，字の大きさの違うセルが並ぶ行で，まとまりを置ける位置が1つに決まり，大きい字のボディーの上と下のアキが違う値になる．
+
+手順5で段落の行を見るのは段落だけで高さの決まる行のためである．
+そのような行では，段落はすでに行の中央にある．
+基準の和文（1行目にある）を行の中央へ寄せようとすると，$\omega$が0でないとき，余白の分だけ，まとまりの全体が下へ動く．
+
+\subsection{行間を基準にする値}
+
+\opt{rulesep=halfleading}と\opt{rulesep=linegap}では，値を行ごとに求める．
+行の支柱の高さと深さの和から，ボディーの大きさ（\cs{jacellmidbody}）を引いた長さを行間とし，\opt{halfleading}ではその半分（整数の切り捨て），\opt{linegap}ではその全部を，$\alpha$と$\beta$にする．
+負になるときは0にする．
+\opt{halfleading}では，一定の高さは支柱のままになる．
+
+\subsection{(u)\protect\pTeX{}}
+
+(u)\pTeX{}では，支柱の高さと深さの和$T$を，次の値以上にする（\cs{jacellmid@applysep}）．
+配分は\ref{sec:macro-ptex}節のとおりに決める．
+\opt{overhang}と\opt{inksep}は使わない．
+\begin{itemize}
+  \item 寸法の指定：ボディーの大きさ$+2\times\max(\alpha,\beta)$．
+  \item \opt{linegap}：ボディーの大きさ$+2\times(T-\text{ボディーの大きさ})$．
+  \item \opt{halfleading}：変えない（ボディーの大きさ$+2\times(T-\text{ボディーの大きさ})/2$は$T$に等しい）．
+\end{itemize}
+
+\section{横罫線の太さの相殺}
+\label{sec:hline}
+
+\cs{hline}を，\cs{AtBeginDocument}で置き換える．
+置き換えた\cs{hline}は，続く\cs{hline}を読み切ってから，まとめて組む．
+\begin{enumerate}
+  \item \cs{noalign}を開き，本数を1にして，次のトークンを調べる（\cs{futurelet}）．
+  \item 次が\cs{hline}なら，それを読み捨てて本数を1つ増やし，調べ直す．
+  \item 次が\cs{hline}でなくなったら，$n$本の罫線を，間に\cs{doublerulesep}のアキを入れて出力し，\cs{noalign}を閉じる．
+\end{enumerate}
+\opt{rulecompensate}が有効なときは，まとまりの厚さ$T=n\times$\cs{arrayrulewidth}$+(n-1)\times$\cs{doublerulesep}の半分の負のアキを，まとまりの前と後に入れる．
+罫線の間隔は変わらず，まとまりが行送り方向に占める長さは0になる．
+無効なときは，もとの\cs{hline}と同じ並び（罫線と，その間の\cs{doublerulesep}）になる．
+
+\pkg{colortbl}は，\cs{hline}を定義し直して，罫線に\cs{arrayrulecolor}の色を，二重罫線の間に\cs{doublerulesepcolor}の色を付ける．
+\pkg{jacellmid}の\cs{hline}は，\pkg{colortbl}の定義を置き換えることになるので，同じ色付け（\cs{CT@arc@}と\cs{CT@drsc@}）を自分で行う．
+置き換える前の\cs{hline}が，想定した定義（\hologo{LaTeX}，\pkg{array}，\pkg{colortbl}のもの）と違うときは，\cs{CheckCommand}が警告を出す．
+
+\cs{cline}は置き換えない．
+\hologo{LaTeX}の\cs{cline}は，罫線の後に罫線の太さの負のアキを入れている．
+\pkg{longtable}は，環境の中で\cs{hline}を自分の定義（\cs{LT@hline}）に入れ替えるので，\pkg{longtable}の横罫線には，置き換えた\cs{hline}は使われず，相殺は効かない．
+\pkg{booktabs}の\cs{toprule}などは，\cs{hline}を使わないので，やはり効かない．
+
+\section{設定を表ごとに評価し直す}
+\label{sec:lazy}
+
+\cs{jacellmidsetup}とパッケージのオプションに渡されたキーは，その場で適用するほかに，キーの並びとして溜めておく（\cs{jacellmid@pending}）．
+表ごとに，次の順で評価し直す（\cs{jacellmid@apply}．\texttt{tbl/init}と，環境に入る所で呼ぶ）．
+\begin{enumerate}
+  \item すべての設定を既定に戻す（\cs{jacellmid@defaults}）．
+  \item 溜めたキーの並びを，順に適用する．
+  \item 横罫線とのアキが設定されていて，\opt{rulecompensate}が書かれていなければ，\opt{rulecompensate}を有効にする．
+\end{enumerate}
+キーの値は展開せずに溜める（\cs{unexpanded}）．
+\verb|rulesep=.5\baselineskip|の\cs{baselineskip}は，表を組む時点の値になる．
+既定に戻してから適用するので，\opt{rulesep=+2pt}のような増減の指定は，表ごとに1回だけ効く．
+溜めた並びはマクロなので，グループに従う．
+
+有効と無効（\cs{jacellmidenable}，\cs{jacellmiddisable}，キーの\opt{on}，\opt{off}）は溜めず，「既定の状態」を書き換える．
+評価し直している間は，\opt{on}と\opt{off}は何もしない．
+\opt{off}で読み込んだ後に\cs{jacellmidenable}で有効にしたものが，表ごとの評価で無効に戻らないようにするためである．
+\opt{env}は，環境のフックを登録するので，その場で適用する．
+
+\section{フックのない\pkg{array}}
+\label{sec:oldarray}
+
+\texttt{tbl/init}と\texttt{tbl/cell/init}は，\pkg{array} 2026-06-01（v2.7b）で入った．
+それより前の版（\hologo{TeX} Live 2025のv2.6gなど）では，\texttt{jacellmid-oldarray.def}が，同じ位置で走る処理を内部のマクロに足す．
+世代は，v2.7bで加わった\cs{ar@cell@type}が定義されているかどうかで判別する（パッケージの日付では判別できない）．
+
+\begin{jcmcenter}{tab:oldarray}{フックのない\pkg{array}で，同じ位置を作る方法}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.58\linewidth}}
+\toprule
+  位置 & 方法\\\midrule
+  \texttt{tbl/init} & \cs{@arrayleft}に足す．\cs{@arstrutbox}を作った後，列指定を組み立てるグループを出た後，\cs{halign}を始める前に走る\\
+  \texttt{tbl/init}（\pkg{longtable}） & \cs{LT@make@row}の前に足す．\pkg{longtable}は\cs{@array}を使わず，\cs{@arrayleft}を呼ばない\\
+  \texttt{tbl/cell/init} & \cs{insert@column}と\cs{insert@pcolumn}の先頭に足す\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\cs{insert@column}などの先頭に足すトークンは，\cs{protected}を付けて定義する．
+列指定を組み立てたもの（\cs{@preamble}）は\cs{xdef}で作られるので，付けないと，組み立てる時点で実行される．
+\hologo{LuaTeX}-jaも同じマクロに処理を足すので，\pkg{jacellmid}は\cs{AtBeginDocument}で，その後に足す．
+
+\pkg{delarray}は\cs{@arrayleft}を定義し直す．
+フックのない\pkg{array}で\pkg{delarray}を使うときは，\pkg{jacellmid}より先に読み込む．
+後から読み込まれたときは，警告を出す．
+
+エンジンごとの定義のファイルは，表の初めに走らせる処理を\cs{jacellmid@AtTableInit}で，セルの初めに走らせる処理を\cs{jacellmid@AtCellInit}で登録する．
+\texttt{jacellmid.sty}が，これをフックか，足した処理かに振り分ける．
+
+\section{タグ付きPDF}
+
+\pkg{jacellmid}が変えるのは，字の\texttt{yoffset}，箱の\texttt{shift}，セル（行）の高さと深さ，横罫線の前後のアキだけである．
+ノードを作ったり消したりせず，ノードの属性も変えない．
+タグ付けは，ノードの属性で字と構造を結び付けているので，表の構造とセルのテキストは変わらない．
+横罫線は\cs{noalign}の中にあり，タグ付けの側が装飾（Artifact）として扱う．
+
+\section{キーとLuaの変数}
+\label{sec:keys}
+
+キーは，\cs{DeclareKeys}で\texttt{jacellmid}の名前のもとに定義している．
+
+\begin{jcmcenter}{tab:keys}{キーと，内部の状態}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.62\linewidth}}
+\toprule
+  キー & 内部の状態\\\midrule
+  \opt{on}，\opt{off} & \cs{ifjacellmid@enabled}と，既定の状態\cs{jacellmid@enabledinit}\\
+  \opt{refchar} & \cs{jacellmidrefchar}\\
+  \opt{tall} & \cs{ifjacellmid@tall}\\
+  \opt{percell} & \cs{ifjacellmid@percell}\\
+  \opt{baseline} & \cs{ifjacellmid@rowbase}（\opt{row}で真）\\
+  \opt{env} & \cs{jacellmid@envlist}．環境のフックを登録する\\
+  \opt{rulesep} & \cs{ifjacellmid@sep}を真にする．寸法なら\cs{jacellmidabovesep}と\cs{jacellmidbelowsep}に入れ，\cs{jacellmid@sepmode}を0にする．\opt{halfleading}は1，\opt{linegap}は2\\
+  \opt{abovesep}，\opt{belowsep} & \cs{jacellmidabovesep}，\cs{jacellmidbelowsep}\\
+  \opt{overhang} & \cs{jacellmidoverhang}\\
+  \opt{inksep} & \cs{ifjacellmid@sep}と\cs{ifjacellmid@inksep}を真にする．値は\cs{jacellmidinksep}\\
+  \opt{rulecompensate} & \cs{ifjacellmid@rulecomp}と，書かれたことを示す\cs{ifjacellmid@rcexplicit}\\
+  \opt{reset} & アキに関する状態を，すべて既定に戻す\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+値が「+」か「$-$」で始まる寸法は，現在の値への加算として扱う（先頭のトークンで見分ける）．
+キーの定義の中では，「=」を書かない（キーと値の区切りと見なされる）．
+\cs{count}への代入は「=」を省いて書いている．
+
+\texttt{tbl/init}で，\hologo{TeX}の側の値をLuaのテーブル\texttt{jacellmid}に渡す．
+\begin{jcmcenter}{tab:luavars}{Luaのテーブル\texttt{jacellmid}の変数}
+\begin{tabular}{ll}
+\toprule
+  変数 & 内容\\\midrule
+  \texttt{mode} & 処理の種類（\texttt{off}，\texttt{tall}，\texttt{all}）\\
+  \texttt{baseline} & \texttt{row}か\texttt{cell}\\
+  \texttt{delta} & $\delta$（sp）\\
+  \texttt{body} & ボディーの大きさ（sp）\\
+  \texttt{sepmode} & \opt{rulesep}の決め方（0，1，2）\\
+  \texttt{abovesep}，\texttt{belowsep} & \opt{rulesep}などの値（sp）\\
+  \texttt{overhang} & \opt{overhang}の値（sp）\\
+  \texttt{inksep} & \opt{inksep}の値（sp）．設定されていなければ$-1$\\
+  \texttt{nest} & 対象の環境の入れ子の深さ\\
+  \texttt{debug} & 真にすると，行ごとの処理をログに書く\\
+  \texttt{version} & 版\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+長さはsp（1\,ptの65536分の1）の整数で扱う．
+2で割る所は整数の割り算（切り捨て）を使う．
+
+\subsection{デバッグ}
+
+\verb|\directlua{jacellmid.debug = true}|とすると，行ごとに，行の高さと深さ，支柱，背の高い行かどうか，目標の高さ，動かせる範囲，伸ばした量を，「\texttt{[JACELLMID]}」で始まる行としてログに書く．
+
+\section{検証}
+\label{sec:verify}
+
+位置は，組み上がった箱のノードを調べて，数値で判定する．
+テストは\texttt{doc/test/}にあり，\texttt{doc/run.sh}で走らせる．
+
+\subsection{判定の内容}
+
+\begin{jcmcenter}{tab:checks}{テストと判定}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.66\linewidth}}
+\toprule
+  コマンド & 判定\\\midrule
+  \texttt{check} & \cs{arraystretch}と\cs{extrarowheight}を変えた表で，ボディーの中心と行の中央との差が0か\\
+  \texttt{regress} & 同じ表を，無効と有効で組んで比べる（次項）．\opt{baseline=cell}と\opt{row}の両方で組む\\
+  \texttt{deps} & \cs{RequirePackage}が\pkg{array}だけか．Luaがほかのファイルを読み込まないか．\pkg{lua-ul}のファイルが見つからない場合と，利用者が\pkg{lua-ul}を読み込んだ場合とで，\texttt{regress}の判定の出力が同じか\\
+  \texttt{uptex} & (u)\pTeX{}で，配分を変えた支柱の中央がボディーの中心に一致するか．高さと深さの和が変わらないか．フックが表の数だけ走ったか\\
+  \texttt{oldarray} & \pkg{array}をv2.6に戻して組み，判定の出力が同じか\\
+  \texttt{crosstl} & 別の年の\hologo{TeX} Liveで組み，判定の出力が同じか\\
+  \texttt{tagging} & タグ付きPDFの構造木が，読み込まない，既定，横罫線とのアキありの3通りで同じか．PDF/UA-2の検証を通るか\\
+  \texttt{theory} & 理論編の命題（Lean）と，モデルと実測の照らし合わせ\\
+  \texttt{doc} & 説明書を組む．文に書いた値と測った値が食い違うと失敗する\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{無効と有効を比べる}
+
+\texttt{regress}は，同じ表を無効と有効の2回組み，次のものを比べる．
+\begin{itemize}
+  \item 表の箱の高さ，深さ，幅．
+  \item 幅のある罫線の，縦の位置と大きさ．
+    罫線も\pkg{colortbl}の塗りも\texttt{rule}なので，両方をこれで見る．
+  \item セルと行の幅．
+\end{itemize}
+ノードを先頭から順に比べることはしない．
+\hologo{LuaTeX}-jaは，ベースラインをずらすと，和文のまわりの箱を組み替えるので，動いてよいものまで違いとして出る．
+縦の位置は，いちばん近い縦の並びの上端から測る．
+表の箱の上端から測ると，入れ子の表が意図どおりに動いた分まで，罫線が動いたことになる．
+
+ボディーの中心の判定は行によって基準を変える．
+支柱だけで高さの決まる行は支柱の中央，支柱より高い行は行の中央である．
+\opt{baseline=row}では，文字を含むセルのベースラインが行の中で揃っているかを見る．
+背の高い行で，一部の字だけが動き残っていないかは，セルの中の字の\texttt{yoffset}が揃っているかで見る．
+
+横罫線の色は，無効と有効を比べても確かめられない（無効でも，置き換えた\cs{hline}が使われる）．
+罫線の色を上から順に読み取り，期待する並びと比べる．
+
+\subsection{テストが落ちることを確かめる}
+
+実装の一部を変えると，テストが落ちることを確かめてある．
+\begin{jcmcenter}{tab:mutation}{実装を変えたときの結果}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.52\linewidth}>{\raggedright\arraybackslash}p{.38\linewidth}}
+\toprule
+  変える所 & 結果\\\midrule
+  $\delta$を\texttt{tbl/init}で効かせる & 表の箱の位置が合わない\\
+  測る前にずらしを0に戻さない & 入れ子の表で，ボディーの中心が合わない\\
+  \opt{tall=false}にする & 背の高い行で，ボディーの中心が合わない\\
+  \texttt{disc}の中を動かさない & セルの中の字の\texttt{yoffset}が揃わない\\
+  上付きの和文を基準にする & 行のベースライン，ボディーの中心が合わない\\
+  \pkg{colortbl}の色付けを行わない & 罫線の色が合わない\\
+  行を，\pkg{lua-ul}のファイルが作るコールバックで捕まえる & \texttt{deps}が落ちる（ファイルがないと，背の高い行が置き直されない）\\
+  設定を表ごとに評価し直さない & \cs{small}の表の高さ，増減の指定の結果が合わない\\\bottomrule
+\end{tabular}
+\end{jcmcenter}
+
+\subsection{タグ付きPDFの判定}
+
+PDF/UA-2の検証（\pkg{veraPDF}）だけでは，本文が構造から抜けたことを見つけられない．
+字がタグの属性を失うと，タグ付けの側はその字を装飾として扱うので，検証は通る．
+そのため，構造木（要素とテキスト）を取り出して，\pkg{jacellmid}を読み込まないときと比べている．
+
+\section{既知の問題}
+\label{sec:known}
+
+\begin{itemize}
+  \item \kyocho{\opt{overhang}だけを設定したとき}．\opt{inksep}の既定は\opt{rulesep}と同じなので，中身が一定の大きさを超えた所で，行の高さが\opt{overhang}の分だけ一度に増える．
+  \item \kyocho{上下の限界の付く数式}．数式の縦の箱は，先頭と末尾がカーンなので，外形のまま測る．
+    上下の限界の外側の余白の分だけ，インク境界で測ったアキが大きい．
+  \item \kyocho{箱の高さと深さの求め方}．支柱を除くかどうかを，箱の高さと深さが，中身から求めた値に一致するかで決める．
+    求め方は\hologo{LuaTeX}の規則を写したものである．
+    一致しないと判定した箱は，外形のまま測る（その箱の中の支柱は除かれない）．
+  \item \kyocho{入れ子の表の塗り}．セルの中に置いた表の\pkg{colortbl}の塗り（\texttt{leaders}）は，中身の範囲に数えない．
+  \item \kyocho{段落のセル}．\texttt{p}列などのセルの中身は縦の並びの箱で，その中の和文は，動かす量を決めるのに使わない．
+  \item \kyocho{\pkg{tabularx}}．\texttt{tabularx}環境は，既定ではノードの層の対象でない（環境のフックは\texttt{tabularx}の名前で登録する必要がある）．
+    \cs{jacellmidaddenv}で加える．
+  \item \kyocho{\pkg{lua-ul}の下線}．下線は，字でも箱でもないので，動かさない．
+    字を動かすと，下線は元の位置に残る．
+  \item \kyocho{\pkg{longtable}と\pkg{booktabs}の罫線}．罫線の太さの相殺は効かない（\ref{sec:hline}節）．
+  \item \kyocho{\pkg{tabularray}}．\cs{halign}を使わないので，対象でない．
+  \item \kyocho{縦組}．何もしない．
+\end{itemize}
+
+\appendix
+\section{測るときに確かめること}
+\label{sec:pitfall}
+
+位置を測るテストを書くときに，結果を誤らせるものをまとめる．
+\begin{itemize}
+  \item \kyocho{支柱を除く}．支柱は，行の中でいちばん高く，いちばん深い．
+    行の中身の上端と下端をそのまま求めると，支柱の値になり，行の中央との差がいつも0になる．
+  \item \kyocho{\texttt{yoffset}を加える}．ベースラインのずらしは，字の\texttt{yoffset}に入る．
+    字の高さだけを見ても，ずらしは見えない．
+  \item \kyocho{ボディーはノードにない}．字のノードの高さと深さは，インク境界の値である．
+    ボディーは，字を含む箱の大きさか，JFMから求める．
+  \item \kyocho{ログの行の長さ}．\cs{typeout}の行は，既定では79バイトで折り返される．
+    \texttt{max\_print\_line}を大きくしないと，値の途中で行が切れる．
+  \item \kyocho{数式の軸}．\verb|\fontdimen22\textfont2|は数式の中で読む．
+    数式の外では0\,ptが返る．
+  \item \kyocho{\cs{directlua}の中の「\%」}．\hologo{TeX}の注釈として読まれ，行の残りが消える．
+    書式の文字列を使うLuaはファイルに書いて読み込む．
+  \item \kyocho{\cs{directlua}のエラー}．ログの行の途中に出るので，行頭の「!」を探しても見つからない．
+  \item \kyocho{\hologo{TeX}のエラー}．エラーを止めずに組むと，エラーがあっても判定の行は出る．
+    判定の行と別に，ログのエラーを調べる．
+  \item \kyocho{フックが走ったか}．フックの中で判定するテストは，フックが走らなければ何も判定せずに通る．
+    走った回数を数えて，表の数と比べる．
+\end{itemize}
+
+\end{document}

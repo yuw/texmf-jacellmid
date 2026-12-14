@@ -1,0 +1,138 @@
+%%
+%% jacellmid-ptex.def --- jacellmidの(u)pTeX用の実体
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% jacellmid.styから\input される．単独で読み込まないこと．
+%%
+%% ------------------------------------------------------------------
+%% なぜLuaTeXと機構が違うのか
+%%
+%% LuaTeX-jaにはyjabaselineshiftとyalbaselineshiftがあり，和文と欧文を
+%% 同じ量だけずらせる．だから「セルの中身を動かして，罫線は動かさない」ができる．
+%%
+%% (u)pTeXの\ybaselineshift は**欧文だけ**を動かす（実測: \ybaselineshift=-2ptで
+%% Mgは2pt上がるが，漢は1ドットも動かない）．和文のベースラインを動かす
+%% プリミティブがないので，同じ手は使えない．
+%%
+%% そこで発想を裏返し，**中身ではなく枠のほうを動かす**．
+%% \@arstrutboxの高さと深さの配分を組み替えて，行ボックスの幾何中心が
+%% 和文の視覚的中心と一致するようにする．総高さ（ht+dp）は変えない．
+%%
+%%   新しいht = (ht+dp)/2 + 和文中心
+%%   新しいdp = (ht+dp)/2 - 和文中心
+%%
+%% 見た目の結果はLuaTeX版と同じ（和文が行の中央に来る）．ただし
+%% **動くものが逆**である．LuaTeX版は中身が動いて罫線は動かない．
+%% こちらは罫線・colortblの塗りが動いて中身は動かない．
+%% 表の総高さと周囲の本文に対する位置はどちらも変わらない．
+%%
+%% ドキュメントでいう「経路A-1」がこれである．LuaTeX側ではA-2を採ったので
+%% 使っていないが，(u)pTeXではこれが唯一の素直な方法になる．
+%% ------------------------------------------------------------------
+%%
+%% できないこと（LuaTeX版との差）:
+%%   * 背の高い行… ノード層がないので手が出ない
+%%   * セルごとのフォントサイズ（percell）… ストラットは表単位なので無理
+%%   * 列単位・セル単位の無効化（\jacellmidoff）… 同上．警告を出して何もしない
+%%
+\ProvidesFile{jacellmid-ptex.def}[2026/12/15 v20261215.0 jacellmid backend for (u)pTeX]
+
+%% 共通部の\jacellmidmeasure から呼ばれる．
+%% \ybaselineshift は和文を動かさないので，\hbox{漢}の測定には影響しない．
+%% それでも0に戻しておけば，将来\tbaselineshift 等を触る実装に変えても安全．
+\newcommand*\jacellmid@resetshift{}
+
+%% 縦組では何もしない（スコープ外）．pTeXは\ifydir / \iftdir を持つ．
+\newcommand*\jacellmid@ifyoko[2]{\ifydir #1\else #2\fi}
+
+%% ------------------------------------------------------------------
+%% 利用者向けの命令．LuaTeX版と名前をそろえるが，この機構では
+%% セル単位の切り替えができないので，使われたら1度だけ警告する．
+%% ------------------------------------------------------------------
+\newif\ifjacellmid@warned@cell
+\newcommand*\jacellmid@cellwarn{%
+  \ifjacellmid@warned@cell\else
+    \global\jacellmid@warned@celltrue
+    \PackageWarning{jacellmid}{%
+      \string\jacellmidon\space/ \string\jacellmidoff\space は(u)pTeXでは
+      効きません．この実装は\string\@arstrutbox\space を組み替えるので，
+      切り替えは表単位です．\MessageBreak
+      表ごとに切り替えるなら\string\jacellmiddisable\space /
+      \string\jacellmidenable\space を使ってください}%
+  \fi
+}
+\newcommand*\jacellmidon {\jacellmid@cellwarn}
+\newcommand*\jacellmidoff{\jacellmid@cellwarn}
+
+%% ノード層がないので，環境の追加は何もしない（同じソースが通るように受ける）
+\newcommand*\jacellmidaddenv[1]{}
+
+%% ------------------------------------------------------------------
+%% 適用: arrayのtbl/initフック
+%%
+%% \@arrayが\arraystretch と\extrarowheight を織り込んで\@arstrutboxを
+%% 作ったあと，\halign が始まる前に走る．ここで組み替えれば，
+%% 各行の\@arstrut（= \unhcopy\@arstrutbox）がそのまま新しい配分になる．
+%% ------------------------------------------------------------------
+\newdimen\jacellmid@total
+
+%% 横罫線とのアキ（\jacellmidsetup{rulesep=...}）はストラットを大きくして作る．
+%% overhangとinksepは，行ごとの中身を調べられないので使わない．
+%%
+%% 中心を保ったまま総高さをTとすると ht = T/2+中心，dp = T/2-中心 なので，
+%%
+%%   ht >= ボディーの上端 + above  ⟺  T >= ボディー + 2*above
+%%   dp >= ボディーの下端 + below  ⟺  T >= ボディー + 2*below
+%%
+%% つまり T >= ボディー + 2*max(above, below) を満たせばよい．
+%%
+%% これは**表全体に一律**に効く静的な処置である．LuaTeX版のように
+%% 「この行だけ中身が大きいから，この行だけ伸ばす」ことはできない．
+%% ノード層がないので，行ごとの中身の大きさが分からない．
+\newdimen\jacellmid@needed
+%% halfleadingはここでは何もしない．
+%% 「行間の半分」はストラットがもともと与えるアキそのものなので，
+%% ストラットを基準に計算すると T = ボディー + 2*(T-ボディー)/2 = T となり，
+%% 定義上まったく伸びない．行ごとの中身を見られない(u)pTeXでは，
+%% halfleadingは指定できるが効果がない（同じソースが通るように受けるだけ）．
+%%
+%% linegapは伸びる．T = ボディー + 2*(T-ボディー) = 2T - ボディー．
+\newcommand*\jacellmid@applysep{%
+  \ifnum\jacellmid@sepmode=2
+    \@tempdima\dimexpr\jacellmid@total-\jacellmidbody\relax   % 行間
+    \jacellmid@needed=\dimexpr\jacellmidbody+\@tempdima+\@tempdima\relax
+    \ifdim\jacellmid@total<\jacellmid@needed
+      \jacellmid@total=\jacellmid@needed
+    \fi
+  \fi
+  \ifnum\jacellmid@sepmode>0 \else
+  \ifjacellmid@sep
+    \@tempdima\jacellmidabovesep
+    \ifdim\jacellmidbelowsep>\@tempdima \@tempdima\jacellmidbelowsep \fi
+    \jacellmid@needed=\dimexpr\jacellmidbody+\@tempdima+\@tempdima\relax
+    \ifdim\jacellmid@total<\jacellmid@needed
+      \jacellmid@total=\jacellmid@needed
+    \fi
+  \fi\fi}
+
+\newcommand*\jacellmid@resplit{%
+  \jacellmid@calc                  % \jacellmidcenter と\jacellmiddelta を出す
+  \jacellmid@total=\dimexpr\ht\@arstrutbox+\dp\@arstrutbox\relax
+  \jacellmid@applysep
+  \setbox\@arstrutbox\hbox{\vrule
+    \@height\dimexpr\jacellmid@total/2+\jacellmidcenter\relax
+    \@depth \dimexpr\jacellmid@total/2-\jacellmidcenter\relax
+    \@width\z@}%
+}
+
+\jacellmid@AtTableInit{%
+  \jacellmiddelta\z@
+  \ifjacellmid@enabled
+    \jacellmid@ifyoko{\jacellmid@resplit}{}%
+  \fi
+}
+
+\endinput

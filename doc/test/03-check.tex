@@ -1,0 +1,75 @@
+% !TEX program = lualatex
+%
+% 03-check.tex --- 数値によるリグレッションテスト
+%
+% 「セル（hlist subtype=cell）の幾何中心」と「そのセルの和文グリフのインク境界の中心」の
+% 差を測る．jacellmidを読む前は差が残り，読んだ後は0になるのが期待値．
+%
+% 目視ではなくこの数値で判定する．
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\usepackage{jacellmid}
+
+\directlua{dofile("probe.lua")}
+
+% 和文の中心（ボディーの中心）をLua側に教える．
+% グリフノードのht/dpはOpenType実体のインク境界であってボディーではないので，
+% Luaだけでは「ボディーの中心」は出せない．
+\newcommand*\SyncCenter{%
+  \jacellmidmeasure
+  \directlua{probe.set_ja_center(\number\jacellmidcenter)}%
+  \typeout{[CHECK] jacellmidcenter = \the\jacellmidcenter}%
+}
+\AtBeginDocument{\SyncCenter}
+
+% \arraystretch を振って，符号が反転しても0になることを見る
+\newcommand*\Case[2]{%
+  % #1 = ラベル, #2 = arraystretch
+  \begingroup
+    \renewcommand\arraystretch{#2}%
+    \setbox0\hbox{\begin{tabular}{|c|c|c|}\hline
+      和文のみ & 混植mixed組 & Latin \\\hline
+      漢字仮名 & 深さありgy   & 表\\\hline
+    \end{tabular}}%
+    \directlua{texio.write_nl("[CHECK] ---- #1 arraystretch=#2 ----")}%
+    \directlua{probe.check(0)}%
+  \endgroup
+}
+
+\begin{document}
+
+\directlua{texio.write_nl("[CHECK] ======== BEFORE (jacellmid未適用) ========")}
+\jacellmiddisable
+\Case{before}{1.0}
+\Case{before}{1.2}
+\Case{before}{1.5}
+\Case{before}{2.0}
+\Case{before}{3.0}
+
+% ここからjacellmidを効かせる
+\jacellmidenable
+
+\directlua{texio.write_nl("[CHECK] ======== AFTER (jacellmid適用) ========")}
+\directlua{probe.ng = 0}
+\Case{after}{1.0}
+\Case{after}{1.2}
+\Case{after}{1.5}
+\Case{after}{2.0}
+\Case{after}{3.0}
+
+\directlua{texio.write_nl("[CHECK] TOTAL NG after = " .. tostring(probe.ng))}
+\AtEndDocument{\directlua{probe.finish()}}
+
+% m{} / p{}列も見る
+\directlua{texio.write_nl("[CHECK] ======== m/p列 ========")}
+\begingroup
+  \renewcommand\arraystretch{1}%
+  \setbox0\hbox{\begin{tabular}{|m{20mm}|c|}\hline
+    和文のm列 & 和文\\\hline
+  \end{tabular}}%
+  \directlua{probe.check(0)}%
+\endgroup
+
+x
+\end{document}

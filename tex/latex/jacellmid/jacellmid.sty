@@ -1,0 +1,525 @@
+%%
+%% jacellmid.sty --- 表のセルの中で和文を天地中央に置く
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%% <https://github.com/yuw/texmf-jacellmid>
+%%
+%% 名前はja（和文）+ cell（表のセル）+ mid（天地中央）．
+%% LaTeXの表でcenterといえば横方向なので，縦方向であることをmidで表している．
+%%
+%% セルの内容は欧文ベースラインに乗るが，和文の視覚的な中心はボディーの
+%% 中心にある．この2つが一致しないので，和文だけのセルは行の中央から外れて見える．
+%% jacellmidは\raisebox や\parbox[c][高さ][c]をセルごとに手書きしなくても
+%% 和文が縦方向中央に来るようにする．
+%%
+%% 使い方:
+%%
+%%   \usepackage{jacellmid}              % これだけ
+%%   \usepackage[off]{jacellmid}         % 読むだけで効かせない
+%%
+%%   \jacellmidsetup{refchar=あ}         % 途中で設定を変える
+%%   \jacellmiddisable / \jacellmidenable % 以降の表全体（グループに従う）
+%%   \jacellmidoff / \jacellmidon         % 列指定の >{...}やセル内（LuaTeXのみ）
+%%
+%% ------------------------------------------------------------------
+%% エンジンごとに機構がまったく違うので，実体は .defに分けてある．
+%%
+%%   jacellmid-luatex.def … LuaTeX-ja用（本命）
+%%   jacellmid-ptex.def   … (u)pTeX用
+%%
+%% このファイルには両者で共通のものだけを置く．
+%% (u)pTeXの開発は縮小していく見込みなので，いずれ捨てるときに
+%% jacellmid-ptex.defと下のディスパッチ数行を消すだけで済むようにしてある．
+%% ------------------------------------------------------------------
+%% LaTeXカーネルは\DeclareKeys / \ProcessKeyOptions（2022-06-01）まで遡れる．
+%% TeX Live 2025のカーネルでも通る．
+\NeedsTeXFormat{LaTeX2e}[2022/06/01]
+\ProvidesPackage{jacellmid}[2026/12/15 v20261215.0 Visual vertical centering of Japanese in table cells]
+
+\RequirePackage{array}
+
+\makeatletter
+
+%% ------------------------------------------------------------------
+%% arrayの世代を見分ける
+%%
+%% 使いたい公開フックtbl/initとtbl/cell/initはarray 2026-06-01（v2.7b）で
+%% 入った．TeX Live 2025のv2.6系にはない．
+%%
+%% 判定にパッケージの日付は使えない．新しいほうの\ProvidesPackage の日付が
+%% 2026/02/24で，\DeclareCurrentRelease の2026-06-01より前だからである．
+%% v2.7bで新設された\ar@cell@typeの有無で見る（機能そのものを見る）．
+%% ------------------------------------------------------------------
+\@ifundefined{ar@cell@type}
+  {\def\jacellmid@newarray{0}}
+  {\def\jacellmid@newarray{1}}
+
+%% ------------------------------------------------------------------
+%% エンジンの判定
+%%
+%% プリミティブの有無で見る．\directlua があればLuaTeX，
+%% \kanjiskip があればpTeX系（pTeX，upTeX，e-(u)pTeX）である．
+%% \kanjiskip はLuaTeX-jaも定義するので，LuaTeXかどうかを先に見ること．
+%% ------------------------------------------------------------------
+\newif\ifjacellmid@luatex
+\ifdefined\directlua \jacellmid@luatextrue \fi
+\ifjacellmid@luatex
+  \def\jacellmidbackend{luatex}
+\else\ifdefined\kanjiskip
+  \def\jacellmidbackend{ptex}
+\else
+  \def\jacellmidbackend{none}
+  \PackageError{jacellmid}{Unsupported engine}{%
+    jacellmidはLuaTeX（+ LuaTeX-ja）または(u)pTeX専用です．
+    pdfTeXやXeTeXでは和文のボディーという概念が使えません.}%
+\fi\fi
+
+\ifjacellmid@luatex
+  \ifdefined\ltjsetparameter\else
+    \PackageError{jacellmid}{LuaTeX-ja is not loaded}{%
+      LuaTeXで使うにはLuaTeX-jaが要ります．luatexjaを読み込むクラス
+      （ltjsarticleなど）か\string\usepackage{luatexja}を先に指定してください.}%
+  \fi
+\fi
+
+%% ------------------------------------------------------------------
+%% 共通の状態
+%% ------------------------------------------------------------------
+\newif\ifjacellmid@enabled \jacellmid@enabledtrue
+%% 有効・無効は相対指定ではないので，溜めるのではなく**上書き**で持つ．
+%% 溜めると\jacellmiddisable を呼ぶたびにリストが伸びてしまう．
+\newcommand*\jacellmid@enabledinit{\jacellmid@enabledtrue}
+
+%% 利用者向け:これ以降の表全体で有効／無効を切り替える（グループに従う）
+%% 即座に切り替え，かつ\jacellmid@defaults 後の既定も差し替える．
+%% 差し替えないと，表の初期化で有効に戻されてしまう．
+%% 溜めたキーの再適用中は何もしない．
+%% 再適用でも切り替えてしまうと，\opt{off}付きで読み込んだあとの
+%% \cs{jacellmidenable}が，表ごとに打ち消されてしまう．
+\newif\ifjacellmid@replaying
+\newcommand*\jacellmidenable{%
+  \ifjacellmid@replaying\else
+    \jacellmid@enabledtrue
+    \def\jacellmid@enabledinit{\jacellmid@enabledtrue}%
+  \fi}
+\newcommand*\jacellmiddisable{%
+  \ifjacellmid@replaying\else
+    \jacellmid@enabledfalse
+    \def\jacellmid@enabledinit{\jacellmid@enabledfalse}%
+  \fi}
+\newif\ifjacellmid@tall    \jacellmid@talltrue
+\newif\ifjacellmid@percell \jacellmid@percellfalse
+%% ノード層が動かすときに，行の中のセルのベースラインを揃えるか．
+%%   row  … 文字を含むセルをすべて同じ量だけ動かす（既定）．行のベースラインが揃う
+%%   cell … セルごとに，その中の和文を行の中央へ動かす．ベースラインは揃わない
+\newif\ifjacellmid@rowbase \jacellmid@rowbasetrue
+
+%% ノード層を効かせる環境（LuaTeXのみ意味を持つ）．既定はtabular系だけ．
+\def\jacellmid@envlist{tabular,tabular*}
+
+%% ------------------------------------------------------------------
+%% オプション．名前はエンジン共通にしてある．
+%% (u)pTeXではtall / percell / envは効かないが，同じソースが通るように
+%% 受け付けるだけは受け付ける（\jacellmidbackend で分岐できる）．
+%% ------------------------------------------------------------------
+\newif\ifjacellmid@sep                 % 横罫線とのアキが設定されたか
+\newif\ifjacellmid@rulecomp            % 罫線ぶんを相殺するか
+%% rulesepの決め方．0 = 寸法で指定，1 = halfleading，2 = linegap
+\newcount\jacellmid@sepmode
+\newif\ifjacellmid@rcexplicit          % rulecompensateが明示されたか
+\newdimen\jacellmidabovesep            % 中身の上端と上の罫線とのアキ
+\newdimen\jacellmidbelowsep            % 中身の下端と下の罫線とのアキ
+%% 地のボディーからはみ出してよい量．中身のインク境界がこの範囲に収まっている行は，
+%% 一定の高さのままにする（LuaTeXのみ）
+\newdimen\jacellmidoverhang
+%% はみ出してよい量を超えた中身と，行の端との最小距離（LuaTeXのみ）．
+%% 指定がなければrulesepと同じ
+\newdimen\jacellmidinksep
+\newif\ifjacellmid@inksep              % inksepが指定されたか
+
+%% 値は絶対でも増減でも書ける．
+%%
+%%   rulesep=4pt        絶対
+%%   rulesep=+1pt       いまの値から増やす
+%%   rulesep=-.5pt      いまの値から減らす
+%%   rulesep=.5\baselineskip   計算式も書ける
+%%
+%% 「+」「-」で始まるかどうかで見分ける．\dimexpr に食わせると
+%% +1pt も 1pt も同じ1ptになってしまうので，先頭トークンを見るしかない．
+\newcommand*\jacellmid@dimset[2]{%
+  \let\jacellmid@dimreg#1%
+  \jacellmid@dimset@a#2\relax}
+\newcommand*\jacellmid@dimset@a{%
+  \@ifnextchar+\jacellmid@dimset@rel
+    {\@ifnextchar-\jacellmid@dimset@rel\jacellmid@dimset@abs}}
+\newcommand*\jacellmid@dimset@rel{\advance\jacellmid@dimreg}
+\newcommand*\jacellmid@dimset@abs{\jacellmid@dimreg=}
+
+%% rulesep には寸法のほかに halfleading と書ける．
+%%
+%%   halfleading … 行間（= 行送り − ボディー）の半分．
+%%                  罫線がないときの「ボディーと行の端とのアキ」そのもので，
+%%                  行の高さは支柱のままになる．
+%%                  \arraystretch や \extrarowheight にも自動で追随する．
+%%
+%% 値は表ごと・行ごとに変わるので，ここでは旗を立てるだけにして，
+%% 実際の計算は適用するときに行う．
+%% 用語について．**leadingは分野で意味が違うので注意**．
+%%
+%%   活版・CSS Inline Layout … leading = 行間（行送り − 文字の高さ）
+%%   DTP（InDesignなど）      … leading = 行送り（ベースライン間の距離）
+%%
+%% halfleadingはCSS Inline Layoutの用語で，
+%% 「line-heightとコンテンツ領域の高さの差を上下に半分ずつ振り分けた片側」．
+%% つまり (行送り − ボディー)/2 で，ここの実装と厳密に一致する．正式な用語である．
+%%
+%% 行間そのものは，CSSの語彙ならleadingだが，DTPに慣れた人には
+%% 「行送り」と読まれてしまう．誤読の余地がないようlinegapとした．
+%%
+%%   行送り 17.0pt − ボディー 10.0pt = 行間 7.0pt   （jlreq 10pt での実測）
+%%     halfleading = 3.5pt
+%%     linegap     = 7.0pt   ← 行送り(17.0pt)ではない
+\newcommand*\jacellmid@halfleadingname{halfleading}
+\newcommand*\jacellmid@linegapname{linegap}
+\newcommand*\jacellmid@rulesepset[1]{%
+  \jacellmid@septrue
+  \def\jacellmid@tmpsep{#1}%
+  \ifx\jacellmid@tmpsep\jacellmid@halfleadingname
+    \jacellmid@sepmode 1\relax
+  \else\ifx\jacellmid@tmpsep\jacellmid@linegapname
+    \jacellmid@sepmode 2\relax
+  \else
+    \jacellmid@sepmode 0\relax
+    \jacellmid@dimset\jacellmidabovesep{#1}%
+    \jacellmid@dimset\jacellmidbelowsep{#1}%
+  \fi\fi}
+
+%% 行間（leading）．ストラットができたあと（\jacellmid@calc のあと）に呼ぶこと．
+\newcommand*\jacellmid@leading{%
+  \dimexpr\ht\@arstrutbox+\dp\@arstrutbox-\jacellmidbody\relax}
+
+%% モジュール名を明示する．省略するとパッケージ名が自動で付いて
+%% キーがjacellmid/jacellmid/...になってしまう．
+\DeclareKeys[jacellmid]{
+  off .code:n            = \jacellmiddisable ,
+  off .value_forbidden:n = true ,
+  on  .code:n            = \jacellmidenable ,
+  on  .value_forbidden:n = true ,
+  refchar .code:n        = \def\jacellmidrefchar{#1} ,
+  tall .choice: ,
+  tall / true  .code:n   = \jacellmid@talltrue ,
+  tall / false .code:n   = \jacellmid@tallfalse ,
+  tall .default:n        = true ,
+  percell .choice: ,
+  percell / true  .code:n = \jacellmid@percelltrue ,
+  percell / false .code:n = \jacellmid@percellfalse ,
+  percell .default:n      = true ,
+  baseline .choice: ,
+  baseline / row  .code:n = \jacellmid@rowbasetrue ,
+  baseline / cell .code:n = \jacellmid@rowbasefalse ,
+  env .code:n            = \def\jacellmid@envlist{#1} ,
+  %% ここから下はセルと横罫線とのアキ（\jacellmid@applysep ほかで使う）
+  rulesep .code:n   = \jacellmid@rulesepset{#1} ,
+  abovesep .code:n  = \jacellmid@septrue\jacellmid@sepmode 0\relax
+                      \jacellmid@dimset\jacellmidabovesep{#1} ,
+  belowsep .code:n  = \jacellmid@septrue\jacellmid@sepmode 0\relax
+                      \jacellmid@dimset\jacellmidbelowsep{#1} ,
+  overhang .code:n  = \jacellmid@dimset\jacellmidoverhang{#1} ,
+  inksep .code:n    = \jacellmid@septrue\jacellmid@inkseptrue
+                      \jacellmid@dimset\jacellmidinksep{#1} ,
+  rulecompensate .choice: ,
+  rulecompensate / true  .code:n = \jacellmid@rulecomptrue\jacellmid@rcexplicittrue ,
+  rulecompensate / false .code:n = \jacellmid@rulecompfalse\jacellmid@rcexplicittrue ,
+  rulecompensate .default:n      = true ,
+  reset .code:n     = \jacellmid@sepfalse \jacellmid@rulecompfalse
+                      \jacellmid@sepmode 0\relax \jacellmid@rcexplicitfalse
+                      \jacellmidabovesep\z@ \jacellmidbelowsep\z@
+                      \jacellmidoverhang\z@
+                      \jacellmid@inksepfalse \jacellmidinksep\z@ ,
+  reset .value_forbidden:n = true ,
+}
+
+%% 横罫線とのアキを設定したときは罫線ぶんの相殺も自動で入れる．
+%% 「罫線があっても行送りが変わらない」がこの機能の眼目なので，
+%% わざわざ2つ設定させない．
+%% ただしrulecompensateを明示的に書いたときはそちらを尊重する．
+%% 一度でも書けば以後は自動で立てない（resetで忘れる）．
+\newcommand*\jacellmid@finishsetup{%
+  \ifjacellmid@rcexplicit\else
+    \ifjacellmid@sep\jacellmid@rulecomptrue\fi
+  \fi}
+
+%% ------------------------------------------------------------------
+%% 設定は溜めておき，**表ごとに評価し直す**
+%%
+%% プリアンブルに
+%%   \jacellmidsetup{rulesep=.5\baselineskip}
+%% と書いたとき，その場で代入してしまうとプリアンブルの\baselineskip で
+%% 値が固まる．\small の表でも同じ値が使われてしまう．
+%%
+%% そこで渡されたキーを溜めておき，表の初期化（tbl/init）で
+%% 「既定に戻す → 溜めたリストを順に適用」を行う．
+%% こうすると，その表のフォントサイズ・\arraystretch で評価される．
+%%
+%% **既定に戻す工程が要る．**戻さないと rulesep=+2pt のような相対指定が
+%% 表ごとに累積してしまう．
+%%
+%% 溜めるのは\def なのでグループに従う．
+%% \jacellmidsetup をminipageの中で書けば，そこだけ効く．
+%% ------------------------------------------------------------------
+\newcommand*\jacellmid@pending{}
+\newcommand*\jacellmid@addpending[1]{%
+  %% \unexpanded で包まないと，\edef で.5\baselineskip が展開されて
+  %% その場の値に固まってしまう．遅延の意味がなくなる．
+  \ifx\jacellmid@pending\@empty
+    \def\jacellmid@pending{#1}%
+  \else
+    \edef\jacellmid@pending{%
+      \unexpanded\expandafter{\jacellmid@pending},\unexpanded{#1}}%
+  \fi}
+
+%% パッケージ読み込み時の既定値．\jacellmid@apply がここへ戻してから
+%% 溜めたキーを適用する．
+%% envlist はここで戻さない．環境フックは読み込み時に登録済みで，
+%% 表の初期化では使わないためである．
+\newcommand*\jacellmid@defaults{%
+  \jacellmid@enabledinit
+  \jacellmid@talltrue
+  \jacellmid@percellfalse
+  \jacellmid@rowbasetrue
+  \def\jacellmidrefchar{漢}%
+  \jacellmid@sepfalse \jacellmid@rulecompfalse
+  \jacellmid@sepmode 0\relax \jacellmid@rcexplicitfalse
+  \jacellmidabovesep\z@ \jacellmidbelowsep\z@
+  \jacellmidoverhang\z@
+  \jacellmid@inksepfalse \jacellmidinksep\z@}
+
+\newcommand*\jacellmid@setkeys[1]{\SetKeys[jacellmid]{#1}}
+\newcommand*\jacellmid@apply{%
+  \jacellmid@defaults
+  \ifx\jacellmid@pending\@empty\else
+    %% \expandafter で中身だけを渡す．\edef を通すと値が展開されてしまう．
+    \jacellmid@replayingtrue
+    \expandafter\jacellmid@setkeys\expandafter{\jacellmid@pending}%
+    \jacellmid@replayingfalse
+  \fi
+  \jacellmid@finishsetup}
+
+\ProcessKeyOptions[jacellmid]
+\jacellmid@finishsetup
+
+%% パッケージオプションも溜める（表ごとの評価に乗せるため）
+\edef\jacellmid@tmpopt{\@ptionlist{jacellmid.sty}}
+\expandafter\jacellmid@addpending\expandafter{\jacellmid@tmpopt}
+
+%% 設定はグループに従う（minipageの中で使えば，そこだけ効く）．
+%% パッケージオプションと同じキーを受ける．
+%%
+%% その場でも適用する．\opt{env}のように環境フックの登録を伴うものは
+%% 表の初期化まで遅らせられないからである．
+%% 溜めたぶんは表ごとに評価し直されるので，二重に効いても結果は変わらない．
+\newcommand*\jacellmidsetup[1]{%
+  \SetKeys[jacellmid]{#1}\jacellmid@finishsetup
+  \jacellmid@addpending{#1}}
+
+%% ------------------------------------------------------------------
+%% 「中央」の定義（= ボディーの中心）
+%%
+%% 現在フォントの全角文字を実際に組んで(\ht-\dp)/2を採る．
+%% JFM依存の値（jfm-ujisなら0.88/0.12，jfm-minなら0.808/0.144）を
+%% 決め打ちしないための実測．upTeXでも和文メトリクスはほぼ同じ値になる．
+%%
+%% 和文ベースラインから .5\zh の位置は採らない．JFMの深さを数えないぶん，
+%% インク境界の中心より高い位置になる（ltjsarticle 10ptで約1.1pt）．
+%% ------------------------------------------------------------------
+\providecommand*\jacellmidrefchar{漢}
+
+\newdimen\jacellmidcenter        % 最後に計算した和文の視覚的中心
+\newdimen\jacellmidbody          % 同じくボディーの総高さ（ht+dp）
+\newdimen\jacellmiddelta         % 最後に計算した δ（正が下向き）
+\newbox\jacellmid@box
+
+%% \jacellmidcenter を計算する．表の外でも呼べる．
+%%
+%% 測る前にエンジン側のシフトを0に戻す（\jacellmid@resetshift）．
+%% LuaTeXでは入れ子のtabularで外側の δ がすでに効いており，
+%% そのまま\hbox{漢}を測るとhtもdpも δ だけずれた値が返る．
+%% 中心は δ ぶん動いて見えるので内側の δ が0と計算され，
+%% 内側の表だけ補正が効かなくなる（06-regress.texのC-09-nestedで検出）．
+%%
+%% 測定はグループの中で行い，結果だけを外に持ち出す．
+%% \jacellmidcenter 自体は局所代入のままにしたいので\xdef で値を運ぶ．
+\newcommand*\jacellmidmeasure{%
+  \begingroup
+    \jacellmid@resetshift
+    \setbox\jacellmid@box\hbox{\jacellmidrefchar}%
+    \xdef\jacellmid@measured{%
+      \the\dimexpr(\ht\jacellmid@box-\dp\jacellmid@box)/2\relax}%
+    \xdef\jacellmid@measuredbody{%
+      \the\dimexpr\ht\jacellmid@box+\dp\jacellmid@box\relax}%
+  \endgroup
+  \jacellmidcenter=\jacellmid@measured\relax
+  \jacellmidbody=\jacellmid@measuredbody\relax
+}
+
+%% 和文の視覚的中心 − 行ボックスの幾何中心．
+%% \@arstrutboxは\@arrayが\arraystretch と\extrarowheight を織り込んで
+%% 作ったあとなので，そこから読めば両方に自動で追随する．
+\newcommand*\jacellmid@calc{%
+  \jacellmidmeasure
+  \jacellmiddelta=\dimexpr
+      \jacellmidcenter-(\ht\@arstrutbox-\dp\@arstrutbox)/2\relax
+}
+
+%% ------------------------------------------------------------------
+%% セルの中身と横罫線とのアキ（キーは上の\DeclareKeys にまとめてある）
+%%
+%% 行を，和文のボディーから行の端までがrulesepになる，中身によらない一定の高さにする．
+%% 中身がボディーの外にoverhangより多く出た行だけを，出た側に，中身からinksep
+%% （指定がなければrulesep）を取れる所まで伸ばす．
+%%
+%% 何から測るか:
+%%   和文のセル … ボディー（jacellmidが中央そろえに使っているのと同じ基準）．
+%%                 文字によらず行の高さが一定になる
+%%   それ以外   … 実際のインク境界．画像・数式・欧文の下降部はボディーを持たないので，
+%%                 インク境界で測らないと接触を防げない
+%%
+%% 既定は「設定なし」で，LaTeXの既定と1ptも変わらない．
+%% どれか1つでも設定されると有効になり，同時に罫線ぶんの相殺も効く（下記）．
+%% ------------------------------------------------------------------
+
+
+
+%% ------------------------------------------------------------------
+%% 罫線ぶんの相殺
+%%
+%% \hline は\arrayrulewidth ぶんの\hrule を縦リストに積むので，
+%% 罫線を挟んだ行送りだけが\arrayrulewidth 広くなる（実測16.0pt → 16.4pt）．
+%% セル内の行送りとも食い違う．
+%%
+%% 罫線の上下に半分ずつ負のアキを入れて，罫線を行の境界にまたがらせる．
+%% こうすると縦方向に占める量が0になり，
+%%
+%%   * 罫線を挟んだ行送りが罫線なしと一致する
+%%   * 表の総高さも変わらない（上端・下端の罫線が半分だけはみ出す）
+%%
+%% \cline はLaTeX自身が同じことをしている（\noalign{\vskip-\arrayrulewidth}）
+%% ので触らない．
+%% ------------------------------------------------------------------
+%% 連続する\hline（二重罫線）も**まとめて1つの罫線群**として扱う．
+%%
+%% \hline\hline は，arrayが2本目の前に\doublerulesep のアキを入れる
+%% （\LaTeX カーネルは\doublerulesep−\arrayrulewidth．arrayが後者を削っている．
+%%  TL2025のarray 2.6gもTL2026の2.7bも同じ）．
+%% 1本ずつ相殺してもこのアキが残り，行送りが\doublerulesep ぶんずれる
+%% （実測 16.0pt → 18.0pt，3本なら20.0pt）．
+%%
+%% そこで続く\hline を読み切ってから群として組む．群の総厚み
+%%
+%%   T = n*\arrayrulewidth + (n−1)*\doublerulesep
+%%
+%% を上下に半分ずつ食わせる．罫線どうしの間隔は保ったまま，群が縦方向に
+%% 占める量が0になり，群の中心が行の境界に来る．n=1なら T = \arrayrulewidth
+%% で，1本のときの挙動と完全に同じである．
+%%
+%% \cline はLaTeX自身が同じことをしている（\noalign{\vskip-\arrayrulewidth}）
+%% ので触らない．
+\newcount\jacellmid@nrule
+\newdimen\jacellmid@rulespan
+
+%% 群の外側に入れる負のアキ．
+\newcommand*\jacellmid@halfrule{%
+  \ifjacellmid@enabled\ifjacellmid@rulecomp
+    \vskip-.5\jacellmid@rulespan
+  \fi\fi}
+
+%% 続く\hline を数えるだけ数えて，最後にまとめて出す．
+%% \noalign のグループは開いたままなので，外のトークンに触れる
+%% （\hline 自身が\ifnum0=`}\fi ... \ifnum0=`{\fi} でやっているのと同じ手）．
+\newcommand*\jacellmid@hline{%
+  \jacellmid@nrule\@ne
+  \futurelet\reserved@a\jacellmid@hline@scan}
+\newcommand*\jacellmid@hline@scan{%
+  \ifx\reserved@a\hline
+    \let\jacellmid@next\jacellmid@hline@eat
+  \else
+    \let\jacellmid@next\jacellmid@hline@out
+  \fi
+  \jacellmid@next}
+%% #1は続く\hline．実行せずに捨てて，本数だけ数える．
+\newcommand*\jacellmid@hline@eat[1]{%
+  \advance\jacellmid@nrule\@ne
+  \futurelet\reserved@a\jacellmid@hline@scan}
+\newcommand*\jacellmid@hline@out{%
+  \jacellmid@rulespan\jacellmid@nrule\arrayrulewidth
+  \advance\jacellmid@nrule\m@ne
+  \advance\jacellmid@rulespan\jacellmid@nrule\doublerulesep
+  \jacellmid@halfrule
+  \jacellmid@onerule
+  \@whilenum\jacellmid@nrule>\z@\do{%
+    \jacellmid@dblsep
+    \jacellmid@onerule
+    \advance\jacellmid@nrule\m@ne}%
+  \jacellmid@halfrule
+  \ifnum0=`{\fi}}
+
+%% 罫線1本と，二重罫線のあいだ．colortblと同じ描き方にしてある．
+%%
+%% colortblは\hline を再定義して，罫線を\CT@arc@（\arrayrulecolor の色）で，
+%% 二重罫線のあいだを\CT@drsc@（\doublerulesepcolor の色）で塗る．
+%% \hline を置き換える以上，この2つをこちらで引き受けないと色が失われる
+%% （横罫線だけ黒になり，あいだの塗りも消える）．
+%%
+%% グループで囲むのは色を罫線の中だけに留めるためである（colortblも同じ）．
+%% colortblを読まないときは\CT@arc@ も\CT@drsc@ も\relax なので何もしない．
+\newcommand*\jacellmid@onerule{{\CT@arc@\hrule\@height\arrayrulewidth}}
+\newcommand*\jacellmid@dblsep{%
+  {\ifx\CT@drsc@\relax\vskip\else\CT@drsc@\hrule\@height\fi\doublerulesep}}
+%% colortblはどちらも\let ...\relax で初期化する．後から読まれても
+%% 同じ値で上書きされるだけなので，ここで先に用意しておいてよい．
+\@ifundefined{CT@arc@}{\let\CT@arc@\relax}{}
+\@ifundefined{CT@drsc@}{\let\CT@drsc@\relax}{}
+
+%% \hline は LaTeX 2e の定義か，colortblの定義のどちらかを前提にする．
+%% 違っていたら黙って壊さず警告を出す（arrayは\@xhlineだけを触るので通る）．
+%%
+%% colortblの定義は\vline を横向きに読み替えて，色付きで1本引くものである．
+%% 罫線の色と二重罫線のあいだの色は上の2つで再現しているので，置き換えてよい．
+\AtBeginDocument{%
+  \@ifpackageloaded{colortbl}%
+    {\CheckCommand*\hline{%
+       \noalign{\ifnum0=`}\fi\let\hskip\vskip\let\vrule\hrule
+       \let\@width\@height{\CT@arc@\vline}\futurelet\reserved@a\@xhline}}%
+    {\CheckCommand*\hline{%
+       \noalign{\ifnum0=`}\fi\hrule \@height \arrayrulewidth \futurelet
+        \reserved@a\@xhline}}%
+  \renewcommand*\hline{%
+    \noalign{\ifnum0=`}\fi
+      \jacellmid@hline}%
+}
+
+%% ------------------------------------------------------------------
+%% 表の初期化・セルの初期化に入り込む口．
+%% 新しいarrayなら公開フック，古いarrayなら互換層が用意する．
+%% バックエンドはこの2つだけを見るので，arrayの世代で挙動が変わらない．
+%% ------------------------------------------------------------------
+\ifnum\jacellmid@newarray=1
+  \newcommand*\jacellmid@AtTableInit[1]{\AddToHook{tbl/init}[jacellmid]{#1}}
+  \newcommand*\jacellmid@AtCellInit[1]{\AddToHook{tbl/cell/init}[jacellmid]{#1}}
+\else
+  \input{jacellmid-oldarray.def}
+\fi
+
+%% ------------------------------------------------------------------
+%% エンジンごとの実体を読む
+%% ------------------------------------------------------------------
+%% 溜めた設定を表ごとに評価し直す．
+%% バックエンドより**先に**登録すること．δ の計算より前に値が確定していないと，
+%% 古い値で計算されてしまう．
+\jacellmid@AtTableInit{\jacellmid@apply}
+
+\input{jacellmid-\jacellmidbackend.def}
+
+\makeatother
+\endinput

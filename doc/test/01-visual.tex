@@ -1,0 +1,116 @@
+% !TEX program = lualatex
+%
+% 01-visual.tex --- 目視確認用
+%
+% 目的1:和文が縦方向中央に来ていないことを目で見る
+% 目的2: \arraystretch によってずれの符号が反転することを確認する
+% 目的3: jacellmid.sty（経路A-2プロトタイプ）の適用前後を並べて見る
+%
+% 赤い細線は「行ボックスの幾何中心」を示す参照線．和文の視覚的中心が
+% この線に乗っていれば正しい．
+%
+% ※ 参照線は\raisebox（= ボックス）で置いているのでbaselineshiftの
+%   影響を受けない．つまりjacellmidを効かせても線は動かない．
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{jacellmid}
+
+\makeatletter
+% 行ボックスの幾何中心に赤い参照線を引く．
+% 幅ゼロなので，セルの内容の前に置いても組版位置に影響しない．
+% \@arstrutboxから読むので\arraystretch にも\extrarowheight にも追随する．
+% 注意:行の高さが背の高い内容で決まる場合，この線は正しくない．
+\newcommand*\CtrLine{%
+  \hbox to \z@{%
+    \raisebox{\dimexpr(\ht\@arstrutbox-\dp\@arstrutbox)/2\relax}%
+             [\z@][\z@]{\textcolor{red}{\rule{24mm}{0.1pt}}}%
+    \hss}%
+}
+\makeatother
+
+% 参照線つきの列型
+\newcolumntype{J}{>{\CtrLine}c}
+
+\newcommand\SampleRows{%
+  和文のみ    & 和文のみ    \\\hline
+  漢字と仮名  & 漢字と仮名  \\\hline
+  Latin only  & Latin only  \\\hline
+  混植mixed組 & 混植mixed組\\\hline
+  深さありgy & 深さありgy \\\hline
+}
+
+\newcommand\Tbl{\begin{tabular}{|J|c|}\hline\SampleRows\end{tabular}}
+
+% 左: jacellmidなし/右: jacellmidあり
+\newcommand\Demo[1]{%
+  \subsection*{\texttt{\textbackslash arraystretch = #1}}
+  \renewcommand\arraystretch{#1}%
+  \begin{minipage}[t]{0.48\linewidth}
+    \textbf{OFF}\par\medskip
+    {\jacellmiddisable\Tbl}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\linewidth}
+    \textbf{ON}\par\medskip
+    {\jacellmidenable\Tbl}
+  \end{minipage}
+  \par\medskip
+}
+
+\begin{document}
+
+\section*{和文の縦方向センタリング --- 適用前後の比較}
+
+赤線は行ボックスの幾何中心．文字の視覚的中心がこの線に乗るのが理想．
+各列とも左が\texttt{jacellmid}なし，右が\texttt{jacellmid}あり．
+
+\begin{itemize}
+  \item この文書のクラス（ltjsarticle 10pt, \verb|\baselineskip|=16pt）では，
+        符号が反転するのは\verb|\arraystretch| $\approx 1.10$付近
+  \item それより小さいと和文は\textbf{上}にずれて見える
+  \item それより大きいと和文は\textbf{下}にずれて見える
+\end{itemize}
+
+\Demo{1.0}
+\Demo{1.1}
+\Demo{1.5}
+\Demo{2.0}
+
+\newpage
+\Demo{3.0}
+
+\section*{比較:現行の回避策}
+
+\renewcommand\arraystretch{3}
+
+手で\verb|\parbox[c][高さ][c]|を書いた場合（現行の回避策）と，
+jacellmidに任せた場合の比較．
+
+\medskip
+\begin{tabular}{|J|c|}\hline
+  jacellmid任せ & \parbox[c][3\baselineskip][c]{20mm}{\centering parboxで調整} \\\hline
+  和文サンプル & \parbox[c][3\baselineskip][c]{20mm}{\centering 和文サンプル} \\\hline
+\end{tabular}
+
+\bigskip
+\noindent
+\textbf{確認すべきこと:} jacellmidを効かせた版が「正しく見える」かどうか．
+これが「中央」の定義の判断材料になる．
+理屈上の中央（ボディーの中心＝案1）と，日本語組版として自然に見える位置
+（実際のインク境界の中心＝案3）は食い違うことがある．実測ではこの食い違いは
+最大0.07pt程度．
+
+\bigskip
+\noindent
+\textbf{もう一つの判断材料:}下は仮名だけの表と漢字だけの表．
+案1では両者は同じ位置に置かれる．案3なら別々になる．
+
+\medskip
+\renewcommand\arraystretch{2}
+\begin{tabular}{|J|J|}\hline
+  ひらがなのみ & 漢字熟語表記\\\hline
+  かなかなかな & 重要事項確認\\\hline
+\end{tabular}
+
+\end{document}

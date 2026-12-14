@@ -1,0 +1,67 @@
+% !TEX program = uplatex
+%% jacellmid-doc-uptex.tex：説明書に載せる，(u)pTeXでの実測値を作る
+%%
+%% Copyright (c) 2026 Yuwsuke Kieda
+%% MIT License．全文はリポジトリのLICENSEにある．
+%%
+%% 説明書の本体はLuaLaTeXで組むので，(u)pTeXでの値はここで測り，
+%% 結果をjacellmid-doc-uptex.datに書き出す．説明書はそれを読み込む．
+%% uplatexで組む（DVIは使わない）．./run.sh docが先にこれを組む．
+\documentclass[paper=a4,fontsize=10pt]{jlreq}
+\usepackage{array}
+\usepackage{jacellmid}
+\makeatletter
+\newwrite\jcmd@out
+\immediate\openout\jcmd@out=jacellmid-doc-uptex.dat
+\newcommand\putdim[2]{%
+  \immediate\write\jcmd@out{\string\jcmdatadef{up.#1}{\the\dimexpr#2\relax}}}
+\newbox\jcmd@box
+\newdimen\jcmd@a \newdimen\jcmd@b
+%% 表の中で\@arstrutbox を読む（セルの中から見える）
+\newcommand\readstrut{\global\jcmd@a\ht\@arstrutbox \global\jcmd@b\dp\@arstrutbox}
+\begin{document}
+%% (1) \ybaselineshift は欧文だけを動かす
+\setbox\jcmd@box\hbox{漢}\putdim{kan.ht.0}{\ht\jcmd@box}\putdim{kan.dp.0}{\dp\jcmd@box}
+\setbox\jcmd@box\hbox{Mg}\putdim{mg.ht.0}{\ht\jcmd@box}\putdim{mg.dp.0}{\dp\jcmd@box}
+{\ybaselineshift=-2pt
+ \setbox\jcmd@box\hbox{漢}\putdim{kan.ht.2}{\ht\jcmd@box}\putdim{kan.dp.2}{\dp\jcmd@box}
+ \setbox\jcmd@box\hbox{Mg}\putdim{mg.ht.2}{\ht\jcmd@box}\putdim{mg.dp.2}{\dp\jcmd@box}}
+%% (2) 支柱の組み替え（既定）
+\jacellmidmeasure
+\putdim{body}{\jacellmidbody}\putdim{center}{\jacellmidcenter}
+\putdim{strut.ht.orig}{\ht\strutbox}\putdim{strut.dp.orig}{\dp\strutbox}
+\setbox\jcmd@box\hbox{\begin{tabular}{|l|}\hline 和文\readstrut\\\hline\end{tabular}}
+\putdim{strut.ht}{\jcmd@a}\putdim{strut.dp}{\jcmd@b}\putdim{strut.total}{\jcmd@a+\jcmd@b}
+\putdim{strut.center}{(\jcmd@a-\jcmd@b)/2}
+%% (3) linegap
+{\jacellmidsetup{rulesep=linegap}%
+ \setbox\jcmd@box\hbox{\begin{tabular}{|l|}\hline 和文\readstrut\\\hline\end{tabular}}}
+\putdim{linegap.total}{\jcmd@a+\jcmd@b}
+%% (4) halfleading（効果がない）
+{\jacellmidsetup{rulesep=halfleading}%
+ \setbox\jcmd@box\hbox{\begin{tabular}{|l|}\hline 和文\readstrut\\\hline\end{tabular}}}
+\putdim{halfleading.total}{\jcmd@a+\jcmd@b}
+%% (5) マニュアルに載せる書き方：表の中の最大の大きさに合わせる
+\newdimen\MaxBody
+{\Large \jacellmidmeasure \global\MaxBody\jacellmidbody}
+\jacellmidmeasure
+\putdim{recipe.maxbody}{\MaxBody}
+\putdim{recipe.halfgap}{(\baselineskip-\jacellmidbody)/2}
+\putdim{recipe.rulesep}{(\baselineskip-\jacellmidbody)/2+(\MaxBody-\jacellmidbody)/2}
+{\jacellmidsetup{rulesep=\dimexpr
+    (\baselineskip-\jacellmidbody)/2
+  + (\MaxBody-\jacellmidbody)/2 \relax}%
+ \setbox\jcmd@box\hbox{\begin{tabular}{|l|}\hline 和文\readstrut\\\hline\end{tabular}}}
+\putdim{recipe.total}{\jcmd@a+\jcmd@b}
+\putdim{recipe.gap}{(\jcmd@a+\jcmd@b-\MaxBody)/2}
+%% (6) 1つのセルにだけ\rule を入れたとき：支柱の深さと\rule の高さから求める
+\setbox\jcmd@box\hbox{\begin{tabular}{|l|}\hline 和文\rule{0pt}{20pt}\readstrut\\\hline\end{tabular}}
+\putdim{rule.rowht}{20pt}\putdim{rule.rowdp}{\jcmd@b}
+\putdim{rule.jacenter}{20pt-\jacellmidcenter}
+\putdim{rule.rowcenter}{(20pt+\jcmd@b)/2}
+\putdim{rule.diff}{20pt-\jacellmidcenter-(20pt+\jcmd@b)/2}
+\putdim{rule.boxtotal}{\ht\jcmd@box+\dp\jcmd@box}
+\immediate\closeout\jcmd@out
+\makeatother
+(u)\textrm{pTeX}での実測値を\texttt{jacellmid-doc-uptex.dat}に書き出した．
+\end{document}

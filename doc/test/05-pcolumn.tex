@@ -1,0 +1,244 @@
+% !TEX program = lualatex
+%
+% 05-pcolumn.tex --- p{} / b{}列に補正をかけるかどうかの判断材料
+%
+% 論点:
+%   c/l/r/m列は「行の中で縦中央」に寄せたい．これがjacellmidの目的．
+%   p{}列は上寄せ，b{}列は下寄せで，そもそも「縦中央」の話ではない．
+%   ではp/b列にも同じ δ をかけるべきか．
+%
+%     ALL … 表全体にかける（現在の実装）
+%           c列とp列の1行目のベースラインが揃ったままになる．
+%           そのかわり，p列の段落全体が意味もなく δ だけ動く．
+%     CR  … c/l/r/mだけにかけ，p/bは素通しにする
+%           p列の段落はjacellmidを入れる前と1ドットも変わらない．
+%           そのかわりc列とp列の1行目のベースラインが δ だけ食い違う．
+%
+% 参照線:
+%   青 = 補正なしのベースライン（表を横断する）
+%   赤 = 行ボックスの幾何中心．**背の低い行でしか正しくない**ので，
+%        p列の入った背の高い行には引いていない．
+%   どちらも\raisebox（= ボックス）なのでbaselineshiftの影響を受けない．
+%   線は動かず，文字だけが動く．
+%
+% δ は10pt・arraystretch=1で0.31ptしかなく，原寸では判定しにくい．
+% そのため各節に「拡大版」（\LARGE）を置いてある．δ は文字サイズに比例する．
+%
+\documentclass[a4paper,10pt]{ltjsarticle}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{jacellmid}
+
+\makeatletter
+% 補正なしのベースライン（青・表を横断する）
+\newcommand*\BaseLine{%
+  \hbox to \z@{%
+    \raisebox{\z@}[\z@][\z@]{\textcolor{blue}{\rule{130mm}{0.1pt}}}%
+    \hss}%
+}
+% 行ボックスの幾何中心（赤）．背の低い行専用．
+\newcommand*\CtrLine{%
+  \hbox to \z@{%
+    \raisebox{\dimexpr(\ht\@arstrutbox-\dp\@arstrutbox)/2\relax}%
+             [\z@][\z@]{\textcolor{red}{\rule{130mm}{0.1pt}}}%
+    \hss}%
+}
+% その場の δ を数値で出す（\@arstrutboxは表の外ではvoidなので自前で組む）
+\newcommand*\ShowDelta{%
+  \begingroup
+    \jacellmidmeasure
+    \@tempdima=\arraystretch\dimexpr\ht\strutbox+\extrarowheight\relax
+    \@tempdimb=\arraystretch\dp\strutbox
+    \texttt{$\delta$ = \the\dimexpr\jacellmidcenter-(\@tempdima-\@tempdimb)/2\relax}%
+  \endgroup
+}
+\makeatother
+
+\newcolumntype{J}{>{\BaseLine}c}            % 青線つきのc列
+\newcolumntype{K}{>{\CtrLine\BaseLine}c}    % 青線＋赤線つきのc列（背の低い行用）
+\newcolumntype{Q}[1]{>{}p{#1}}              % 素のp列（ALLではここにも δ が乗る）
+\newcolumntype{S}[1]{>{\jacellmidoff}p{#1}}  % δ を切ったp列
+\newcolumntype{T}[1]{>{}b{#1}}
+\newcolumntype{U}[1]{>{\jacellmidoff}b{#1}}
+
+%% ------------------------------------------------------------------
+%% 節1: 1行だけのp列とc列 --- ベースラインが揃うか
+%% ------------------------------------------------------------------
+% p列が折り返すと論点がぼやけるので，幅は呼び出し側で調整する
+\newcommand\OLwidth{30mm}
+
+\newcommand\OneLine[1]{% #1 = p列の列型（Q = 素，S = δ を切る）
+  \begin{tabular}{|K|#1{\OLwidth}|#1{\OLwidth}|}\hline
+    項目 & 説明 & 備考\\\hline
+    和文ラベル & 1行の和文 & 1行の和文\\\hline
+  \end{tabular}}
+
+\newcommand\OneLineSet[1]{%
+  \renewcommand\arraystretch{#1}%
+  \par\smallskip\noindent\ShowDelta\par\smallskip
+  \noindent\textbf{OFF}\par\smallskip
+  {\jacellmiddisable\OneLine{Q}}
+  \par\medskip\noindent\textbf{ALL}（現在の実装）\par\smallskip
+  \OneLine{Q}
+  \par\medskip\noindent\textbf{CR}（p列は素通し）\par\smallskip
+  \OneLine{S}
+  \par\medskip
+}
+
+%% ------------------------------------------------------------------
+%% 節2:複数行のp列 --- 段落全体が動くことの是非
+%% ------------------------------------------------------------------
+\newcommand\Para{p列に入る和文の段落．折り返して複数行になる．深さのあるgyも置く．}
+\newcommand\MLwidth{34mm}
+
+\newcommand\MultiLine[1]{%
+  \begin{tabular}{|J|#1{\MLwidth}|}\hline
+    和文ラベル & \Para \\\hline
+  \end{tabular}}
+
+\newcommand\MultiLineSet[1]{%
+  \renewcommand\arraystretch{#1}%
+  \par\smallskip\noindent\ShowDelta\par\smallskip
+  \noindent\textbf{OFF}\par\smallskip
+  {\jacellmiddisable\MultiLine{Q}}
+  \par\medskip\noindent\textbf{ALL}（現在の実装）\par\smallskip
+  \MultiLine{Q}
+  \par\medskip\noindent\textbf{CR}（p列は素通し）\par\smallskip
+  \MultiLine{S}
+  \par\medskip
+}
+
+\begin{document}
+
+\section*{p\{\} / b\{\}列に補正をかけるか}
+
+\noindent
+\textcolor{blue}{青線}は補正なしのベースライン．\textcolor{red}{赤線}は行ボックスの幾何中心
+（背の低い行でのみ正しい）．参照線はボックスなので\verb|baselineshift|では動かない．
+\textbf{線は動かず，文字だけが動く．}
+
+\medskip\noindent
+\textbf{見るところ}
+
+\begin{enumerate}
+  \item 左のc列と，右のp列の\textbf{1行目}が同じ高さに乗っているか
+        （OFFでは必ず揃っている．ALLでも揃う．CRでは$\delta$だけ食い違う）
+  \item p列の段落が，jacellmidを入れる前（OFF）から動いてよいか
+  \item \verb|\arraystretch|が大きいとき，p列の1行目が上の罫線に近づきすぎないか
+\end{enumerate}
+
+\medskip\noindent
+$\delta$は文字サイズに比例する．10pt・\verb|\arraystretch|=1では0.31ptしかないので，
+各節に\verb|\LARGE|の拡大版を置いた．判断は拡大版で行い，原寸で最終確認するとよい．
+
+%======================================================================
+\subsection*{節1-a\quad 1行だけのp列（原寸・\texttt{\textbackslash arraystretch}=1.0）}
+\OneLineSet{1.0}
+
+\newpage
+\subsection*{節1-b\quad 同じもの（\texttt{\textbackslash arraystretch}=2.0）}
+
+\noindent
+\verb|\arraystretch|が大きいと$\delta$は負（上向き）になる．
+ALLではp列の1行目が上の罫線に近づく．
+
+\OneLineSet{2.0}
+
+\newpage
+\subsection*{節1-c\quad 拡大版（\texttt{\textbackslash LARGE}・\texttt{\textbackslash arraystretch}=1.0）}
+
+\noindent
+文字を大きくすると$\delta$も比例して大きくなる．ALLとCRの差はこう見える．
+
+{\LARGE\renewcommand\OLwidth{46mm}\OneLineSet{1.0}}
+
+\newpage
+\subsection*{節1-d\quad 拡大版・\texttt{\textbackslash arraystretch}=2.0（$\delta$が最大になる形）}
+
+\noindent
+文字を大きくし，かつ\verb|\arraystretch|を上げると$\delta$は数ptになる．
+ALLとCRの違いがいちばんはっきり出るのはこの形．
+
+{\LARGE\renewcommand\OLwidth{46mm}\OneLineSet{2.0}}
+
+%======================================================================
+\newpage
+\section*{節2\quad 複数行のp列}
+
+\noindent
+段落全体が$\delta$だけ動く．最終行のディセンダ（\texttt{gy}）と下罫線の距離，
+1行目と上罫線の距離を見ること．
+
+\subsection*{節2-a\quad 原寸（\texttt{\textbackslash arraystretch}=1.0）}
+\MultiLineSet{1.0}
+
+\newpage
+\subsection*{節2-b\quad 拡大版（\texttt{\textbackslash LARGE}）}
+{\LARGE\renewcommand\MLwidth{58mm}\MultiLineSet{1.0}}
+
+\newpage
+\subsection*{節2-c\quad 拡大版・\texttt{\textbackslash arraystretch}=2.0}
+
+\noindent
+$\delta$が負（上向き）になるケース．ALLでは段落全体が上の罫線に近づく．
+
+{\LARGE\renewcommand\MLwidth{58mm}\MultiLineSet{2.0}}
+
+%======================================================================
+\newpage
+\section*{節3\quad b\{\}列（下寄せ）}
+
+\noindent
+b列は最終行のベースラインが行の下端基準になる．同じ論点が出る．
+
+\newcommand\ParaB{b列の和文の段落．折り返して複数行になる．}
+
+\renewcommand\arraystretch{1.0}
+\par\smallskip\noindent\ShowDelta\par\smallskip
+
+\noindent\textbf{OFF}\par\smallskip
+{\jacellmiddisable
+ \begin{tabular}{|J|T{34mm}|}\hline
+   和文ラベル & \ParaB \\\hline
+ \end{tabular}}
+
+\medskip\noindent\textbf{ALL}\par\smallskip
+\begin{tabular}{|J|T{34mm}|}\hline
+  和文ラベル & \ParaB \\\hline
+\end{tabular}
+
+\medskip\noindent\textbf{CR}（b列は素通し）\par\smallskip
+\begin{tabular}{|J|U{34mm}|}\hline
+  和文ラベル & \ParaB \\\hline
+\end{tabular}
+
+\bigskip
+\noindent\textbf{拡大版}\par
+{\LARGE
+ \par\smallskip\noindent\textbf{ALL}\par\smallskip
+ \begin{tabular}{|J|T{34mm}|}\hline
+   和文ラベル & \ParaB \\\hline
+ \end{tabular}
+ \par\medskip\noindent\textbf{CR}\par\smallskip
+ \begin{tabular}{|J|U{34mm}|}\hline
+   和文ラベル & \ParaB \\\hline
+ \end{tabular}}
+
+%======================================================================
+\newpage
+\section*{まとめ}
+
+\begin{tabular}{|K|p{38mm}|p{38mm}|}\hline
+  & \textbf{ALL}（現在の実装） & \textbf{CR}（p/bは素通し）\\\hline
+  c列とp列の1行目 & 揃う & $\delta$だけ食い違う\\\hline
+  p列の段落の位置 & OFFから$\delta$動く & OFFと完全に同じ\\\hline
+  下罫線とディセンダ & $\delta>0$のとき近づく & 変わらない\\\hline
+  実装 & 現状のまま & \texttt{tbl/cell/init}の第3引数（セル型）で\texttt{p}/\texttt{b}を除外．数行\\\hline
+\end{tabular}
+
+\bigskip
+\noindent
+\textbf{判断:} ALLならc列とp列の1行目が揃う．CRならp列の段落は
+jacellmidを入れる前と1ドットも変わらない．どちらを取るか．
+
+\end{document}
