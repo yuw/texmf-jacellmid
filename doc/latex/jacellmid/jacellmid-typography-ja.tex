@@ -141,7 +141,7 @@
 行の中央は上の横罫線と下の横罫線の中央でもある．
 置く対象をボディーの中心にするのは，和文の字がボディーの中央にデザインされているからである．
 
-\begin{jcmfigure}{fig:center}{読み込む前と後（\cs{arraystretch}は2．3倍に拡大）}
+\begin{jcmfigure}{fig:center}{読み込む前と後（\cs{arraystretch}を2にして3倍に拡大）}
 \jcmdtwo{読み込まない}{\jcmdzoom[3]{ce0}{\jacellmiddisable\renewcommand\arraystretch{2}}{\TabOne}}
         {読み込む}{\jcmdzoom[3]{ce1}{\renewcommand\arraystretch{2}}{\TabOne}}
 \end{jcmfigure}
@@ -213,7 +213,7 @@
 \pkg{jacellmid}は和文と欧文を同じ量だけ動かす．
 和文と欧文のベースラインの関係は，セルの中でも，セルとセルの間でも変わらない（図\ref{fig:mixed}）．
 
-\begin{jcmfigure}{fig:mixed}{和文，和欧混植，欧文のセル（\cs{arraystretch}は2．2.6倍に拡大．点線は行のベースライン）}
+\begin{jcmfigure}{fig:mixed}{和文，和欧混植，欧文のセル（\cs{arraystretch}を2にして2.6倍に拡大．点線は行のベースライン）}
 \renewcommand\jcmdzoomwith{center,body,base}%
 \jcmdzoom[2.6]{mx1}{\renewcommand\arraystretch{2}}{\TabMix}
 \end{jcmfigure}
@@ -280,7 +280,7 @@
 地の大きさで決めた量だけ動かすと，小さい字のボディーの中心は，行の中央から外れる．
 行のベースラインは揃っている（図\ref{fig:size}の左）．
 
-\begin{jcmfigure}{fig:size}{地の大きさの字と，小さい字（\cs{arraystretch}は2．2.4倍に拡大）}
+\begin{jcmfigure}{fig:size}{地の大きさの字と，小さい字（\cs{arraystretch}を2にして2.4倍に拡大）}
 \renewcommand\jcmdzoomwith{center,body,base}%
 \jcmdtwo{既定}{\jcmdzoom[2.4]{sz0}{\renewcommand\arraystretch{2}}{\TabPercell}}
         {\opt{percell}，\opt{baseline=cell}}{\jcmdzoom[2.4]{sz1}{\jacellmidsetup{percell,baseline=cell}\renewcommand\arraystretch{2}}{\TabPercell}}

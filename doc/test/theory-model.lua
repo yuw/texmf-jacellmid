@@ -1,11 +1,11 @@
--- theory-model.lua：数学的理論編のモデル（式）を，実装とは独立に書いたもの
+-- theory-model.lua：理論編のモデル（式）を，実装とは独立に書いたもの
 --
 -- Copyright (c) 2026 Yuwsuke Kieda
 -- MIT License．全文はリポジトリのLICENSEにある．
 --
 -- 09-theory.texが，組んだ表の実測とここの予測を比べる．jacellmid.luaは読まない．
 -- 長さはすべてsp（整数）．縦の位置は行のベースラインから上向きに測る．
--- 記号は数学的理論編（jacellmid-theory-ja.tex）に合わせてある．
+-- 記号は理論編（jacellmid-theory-ja.tex）に合わせてある．
 
 theory = theory or {}
 theory.ng = 0

@@ -1,5 +1,5 @@
 /-
-jacellmidパッケージの数学的理論編（doc/latex/jacellmid/jacellmid-theory-ja.pdf）の命題を，
+jacellmidパッケージの理論編（doc/latex/jacellmid/jacellmid-theory-ja.pdf）の命題を，
 Lean 4で書き直したもの．文とここの定理の対応は，その文書の「Leanによる確認」の節にある．
 
 確かめ方：lean/check.sh（Lean 4とMathlibの入った作業場所で動かす）
