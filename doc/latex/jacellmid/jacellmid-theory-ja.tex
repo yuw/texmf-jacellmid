@@ -6,7 +6,7 @@
 %% <https://github.com/yuw/texmf-jacellmid>
 %%
 %% LuaLaTeXで2回組む．先にjacellmid-doc-uptex.tex（upLaTeX）を組んでおくこと
-%% （./run.sh docがまとめて行う）．例の数値は，実際にjacellmidで組んで測っている．
+%% （./run.sh docがまとめて行う）．例の数値は，実際にjacellmidで組んで計測している．
 \documentclass[paper=a4,fontsize=10pt]{jlreq}
 \usepackage{jacellmid-doc}
 \usepackage{hyperref}
@@ -26,7 +26,7 @@
   \large 要請，定義，命題，証明\\[.3\baselineskip]
   \normalsize 理論編}
 \author{木枝祐介}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -47,7 +47,7 @@
 記号が\hologo{TeX}のどの概念にあたるかは\ref{sec:tex}節にまとめる．
 命題は定理証明支援系Lean 4でも確かめてある（\ref{sec:lean}節）．
 式が実装に合っていることは，組んだ表の実測と比べて確かめてある（\ref{sec:check}節）．
-例の数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに，実際に組んだ表から測って出している．
+例の数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに，実際に組んだ表から計測して出している．
 
 \tableofcontents
 
@@ -230,6 +230,7 @@ $a^*$は，行送り，字の大きさ，フォント，$e$によって変わる
     字はインク境界，箱は外形で測る．
   \item \kyocho{いまの中心}$\kappa_i$．
     セルの中で最初に見つかる，ベースラインの上にある和文の字の，ボディーの中心の高さである．
+    段落の行にある和文の字では，その行のベースラインから測った高さとする．
     そのような字がなければ，$\kappa_i$は定めない．
   \item \kyocho{段落の行の位置}$y_i^+\ge 0$，$y_i^-\le 0$．
     セルの中に段落（縦の箱）があるとき，そのいちばん上の行と，いちばん下の行の，ベースラインの高さである．
@@ -279,15 +280,17 @@ $l\le r$なら，$l\le\mathrm{clamp}(u;l,r)\le r$であり，$l\le u\le r$なら
 \begin{stmt}[アキを設定していない行]{手順}\label{proc:row}
 行のセルが出そろった時点の高さと深さを$h_0$，$d_0$とし，目標の高さを$\tau=\mm(h_0,d_0)$とする．
 \begin{itemize}
-  \item \opt{baseline=row}：$G$の中で$\kappa_i$の定まる最初のセルの$\kappa_i$を$\kappa$とし，
+  \item \opt{baseline=row}：$G$の中で$\kappa_i$の定まる最初のセルの$\kappa_i$を$\kappa$とし，$y^+=\max_{i\in G}y_i^+$，$y^-=\min_{i\in G}y_i^-$，
     \[
       l=\max_{i\in G}\,(-d_0-c_i^-),\qquad r=\min_{i\in G}\,(h_0-c_i^+),\qquad
-      u=\mathrm{clamp}(\tau-\kappa;\,l,r)
+      u=\mathrm{clamp}\Bigl(\tau-\frac{y^++y^-}{2}-\kappa;\,l,r\Bigr)
     \]
     として，$G$のすべてのセルの中身を$u$だけ上へ動かす．
     $\kappa$が定まらなければ動かさない．
-  \item \opt{baseline=cell}：$\kappa_i$の定まるセル$i$ごとに，$u_i=\mathrm{clamp}(\tau-\kappa_i;\,-d_0-c_i^-,\,h_0-c_i^+)$として，そのセルの中身を$u_i$だけ上へ動かす．
+  \item \opt{baseline=cell}：$\kappa_i$の定まるセル$i$ごとに，$u_i=\mathrm{clamp}\bigl(\tau-(y_i^++y_i^-)/2-\kappa_i;\,-d_0-c_i^-,\,h_0-c_i^+\bigr)$として，そのセルの中身を$u_i$だけ上へ動かす．
 \end{itemize}
+$(y^++y^-)/2$を引くのは，段落があるとき，$\kappa$を与えた和文のある行ではなく，いちばん上の行からいちばん下の行までの中央を，行の中央へ寄せるためである．
+段落がなければ$y^+=y^-=0$である．
 \opt{percell}でないときは，$h_0+d_0$が$T_s$を超える行（背の高い行）だけに，この手順を行う．
 そのうえ\opt{tall=false}なら，どの行にも行わない．
 \end{stmt}
@@ -298,8 +301,9 @@ $l\le r$なら，$l\le\mathrm{clamp}(u;l,r)\le r$であり，$l\le u\le r$なら
 手順\ref{proc:row}が終わったとき，次のことが成り立つ．
 \begin{enumerate}
   \item[(i)] （収まり）動かしたセルの中身は行$(h_0,d_0)$に収まっている．
-  \item[(ii)] （中央）\opt{baseline=row}で$l\le\tau-\kappa\le r$なら，$\kappa$を与えたセルの和文のボディーの中心は，行の中央$\mm(h_0,d_0)$にある．
-    \opt{baseline=cell}では，$-d_0-c_i^-\le\tau-\kappa_i\le h_0-c_i^+$を満たすセル$i$について，同じことが成り立つ．
+  \item[(ii)] （中央）\opt{baseline=row}で，$G$に段落がなく（$y^+=y^-=0$），$l\le\tau-\kappa\le r$なら，$\kappa$を与えたセルの和文のボディーの中心は，行の中央$\mm(h_0,d_0)$にある．
+    \opt{baseline=cell}では，段落がなく，$-d_0-c_i^-\le\tau-\kappa_i\le h_0-c_i^+$を満たすセル$i$について，同じことが成り立つ．
+    段落があるときは，動かす量が範囲に入るなら，$\kappa+(y^++y^-)/2$の高さにあった点（いちばん上の行といちばん下の行のそれぞれで，ベースラインから$\kappa$の高さにある点の中点）が，行の中央にある．
   \item[(iii)] （行のベースライン）\opt{baseline=row}では，$G$のセルどうしのベースラインの差は，手順の前と変わらない．
   \item[(iv)] （行の大きさ）行の高さと深さは変わらない．
 \end{enumerate}
@@ -308,6 +312,7 @@ $l\le r$なら，$l\le\mathrm{clamp}(u;l,r)\le r$であり，$l\le u\le r$なら
 (i) 補題\ref{lem:range}による．
 \opt{baseline=row}では，$l\le 0\le r$なので$l\le u\le r$であり，$G$のどのセルでも$-d_0-c_i^-\le u\le h_0-c_i^+$である．
 (ii) 条件のもとで$u=\tau-\kappa$なので，動かした後の中心は$\kappa+u=\tau$である．
+段落があるときは，$u=\tau-(y^++y^-)/2-\kappa$なので，$\kappa+(y^++y^-)/2+u=\tau$である．
 (iii) $G$のすべてのセルを同じ$u$だけ動かす．
 (iv) 手順は行の高さと深さを変えない．
 \end{shoumei}
@@ -347,7 +352,7 @@ $u=0$で，どのセルも動かない．
     設定しなければ0とする．
   \item \kyocho{最小距離}$\gamma^+\ge 0$（上），$\gamma^-\ge 0$（下）．
     はみ出してよい量を超えた中身と，行の上端，下端との間に取る長さである（\opt{inksep}）．
-    設定しなければ，$\gamma^+=\alpha$，$\gamma^-=\beta$とする．
+    設定しなければ，$\gamma^+=\max(0,\alpha-\omega)$，$\gamma^-=\max(0,\beta-\omega)$とする．
 \end{itemize}
 $\alpha$，$\beta$，$\gamma^+$，$\gamma^-$のどれかが正のとき，アキが設定されていると言う．
 表の中の\kyocho{行間}を，$\lambda=T_s-B$とする（表の中の行送りから，地のフォントのボディーの大きさを引いた長さ）．
@@ -485,9 +490,10 @@ $\mm(h_s,\ d_s-y^-)=\mm(h_s,d_s)+y^-/2$．
 $\gamma^+\le R^+-Z^+$なら，一定の大きさに収まる中身（$e\le Z^+$）は，一定の高さの上端から$\gamma^+$以上離れている．
 このとき，行の高さは，中身の上端について連続に変わる．
 $\gamma^+>R^+-Z^+$なら，中身の上端が$Z^+$を超えた所で，行の高さが$\gamma^+-(R^+-Z^+)$だけ不連続に増える．
-補題\ref{lem:zone}の(ii)により，$\omega=0$で\opt{inksep}を設定しないときは$\gamma^+=\alpha\le R^+-Z^+$で，連続である．
-$\omega>0$で\opt{inksep}を設定しないときは，$\alpha\ge\lambda/2$なら$\omega$だけ不連続に増える．
-段落のない行で連続にするには，$\gamma^+=\max(\alpha,\lambda/2)-\omega$を設定する．
+\opt{inksep}を設定しないときは$\gamma^+=\max(0,\alpha-\omega)$である．
+$R^+\ge Z^+$なら，補題\ref{lem:zone}の(ii)により$\gamma^+\le\max(\lambda/2-y^+,\alpha)-\omega=R^+-Z^+$で，連続である．
+$R^+<Z^+$なら$\alpha<\omega$で，$\gamma^+=0$である．
+このときは，$Z^+$を超えた中身が求める高さは中身の上端そのもので，行のセルが出そろった時点の高さ$h_0$を超えないので，やはり連続である．
 \end{stmt}
 
 \subsection{例}
@@ -710,7 +716,8 @@ $h_0+d_0\le T_s+0.01\,\mathrm{pt}$の行は支柱だけで高さの決まる行�
 
 \komidashi{中央（R2）}
 支柱だけで高さの決まる行の，地のフォントの和文では，成り立つ（命題\ref{prop:center}の(i)，命題\ref{prop:split}）．
-行の処理では，動かす量が範囲に入るときに成り立つ（命題\ref{prop:row}の(ii)，命題\ref{prop:sep}の(v)）．
+行の処理では，段落のないまとまりで，動かす量が範囲に入るときに成り立つ（命題\ref{prop:row}の(ii)，命題\ref{prop:sep}の(v)）．
+段落のあるまとまりでは，段落のいちばん上の行からいちばん下の行までの中央が，行の中央に来る．
 範囲に入らないとき（行の高さを決めている中身など）は，成り立たない（例\ref{ex:sum}）．
 \opt{baseline=row}では，$\kappa$を与えたセルのほかのセルについては，主張しない．
 字の大きさの違うセルは中央から外れる．
@@ -733,13 +740,15 @@ $h_0+d_0\le T_s+0.01\,\mathrm{pt}$の行は支柱だけで高さの決まる行�
 一定の大きさを超えた中身は，行の端から最小距離以上離れる（同(iii)）．
 行の高さと深さは，動かさないセルについては上と下で別々に，動かすまとまりについては行の大きさとして，条件を満たす最も小さい値である（同(ii)）．
 行を伸ばしたまとまりのアキは最小距離に等しい（命題\ref{prop:gap}）．
-\opt{inksep}が一定の高さと一定の大きさの差より大きいときは，行の高さが中身について不連続に変わる（注意\ref{rem:jump}）．
+\opt{inksep}を設定しないときは，行の高さは中身について連続に変わる．
+\opt{inksep}が一定の高さと一定の大きさの差より大きいときは，不連続に変わる（注意\ref{rem:jump}）．
 段落のあるセルでは，一定の高さと一定の大きさを，段落のいちばん上の行といちばん下の行に当てはめる（定義\ref{def:fixed}）．
 支柱を大きくする方法では，表の全体に一律に効き，はみ出してよい量と最小距離は使わない（系\ref{cor:ptex}）．
 
 \komidashi{行送り（R7）}
 \cs{hline}で引いた横罫線について，成り立つ（命題\ref{prop:rule}）．
-\cs{hline}を使わない罫線（\pkg{booktabs}の罫線，\pkg{longtable}の中の罫線）には，及ばない．
+\pkg{longtable}の中の\cs{hline}でも，罫線の並びと前後のアキは同じで，成り立つ（改ページがまとまりの中に入らないとき）．
+\cs{hline}を使わない罫線（\pkg{booktabs}の罫線）には，及ばない．
 
 \komidashi{まとめ}
 (R3)，(R4)，(R5)，(R6)，(R7)は，手順の作りから，つねに成り立つ．
@@ -764,12 +773,12 @@ $h_0+d_0\le T_s+0.01\,\mathrm{pt}$の行は支柱だけで高さの決まる行�
   $c$，$B$ & \cs{jacellmidcenter}，\cs{jacellmidbody}\\
   $\delta$ & \cs{jacellmiddelta}．\hologo{LuaTeX}-jaの\texttt{yjabaselineshift}と\texttt{yalbaselineshift}に設定する\\
   行の高さと深さ$h$，$d$ & \cs{halign}の行の\cs{hbox}の高さと深さ．行のセル（\texttt{unset}）の高さの最大と，深さの最大\\
-  セルの中身を上へ動かす & 字の\texttt{yoffset}に加え，箱の\texttt{shift}から引く\\
+  セルの中身を上へ動かす & 字の\texttt{yoffset}に加え，箱の\texttt{shift}から引く．罫を並べたもの（\texttt{leaders}）は，罫の高さに加え，深さから引く\\
   行を伸ばす & 行の最初のセルの高さと深さを大きくする．行の箱は，その後で\hologo{TeX}が作る\\
   手順\ref{proc:row}，\ref{proc:sep}を行う時点 & \hologo{LuaTeX}が行を\cs{hbox}に組む直前（\texttt{hpack\_filter}の\texttt{fin\_row}）\\
   $\alpha$，$\beta$ & \cs{jacellmidabovesep}，\cs{jacellmidbelowsep}\\
   $\omega$ & \cs{jacellmidoverhang}\\
-  $\gamma^+$，$\gamma^-$ & \cs{jacellmidinksep}（設定したとき）\\
+  $\gamma^+$，$\gamma^-$ & \cs{jacellmidinksep}（設定したとき）．設定しないときは，アキからはみ出してよい量を引いた値\\
   段落の行 & セルの中の縦の箱の，先頭と末尾にある横の箱のうち，段落の行（\texttt{line}）と表の行（\texttt{alignment}）\\
   $w$，$s$ & \cs{arrayrulewidth}，\cs{doublerulesep}\\
   まとまりの前後のアキ & \cs{noalign}の中の\cs{vskip}\\\bottomrule
@@ -813,12 +822,12 @@ Leanで確かめているのは，この文書に書いた式が，書いた性�
   命題\ref{prop:split}（支柱の配分） & \texttt{split\_total}，\texttt{split\_mid}\\
   命題\ref{prop:same}（2つの方法の一致） & \texttt{same\_position}\\
   補題\ref{lem:range}（動かせる範囲） & \texttt{range\_has\_zero}，\texttt{stays\_inside}，\texttt{clamp\_mem}，\texttt{clamp\_id}\\
-  命題\ref{prop:row}（アキを設定していない行の性質） & (i)は\texttt{stays\_inside}，(ii)は\texttt{reaches\_target}，(iii)は\texttt{baseline\_kept}\\
+  命題\ref{prop:row}（アキを設定していない行の性質） & (i)は\texttt{stays\_inside}，(ii)は\texttt{reaches\_target}，\texttt{block\_reaches\_target}，(iii)は\texttt{baseline\_kept}\\
   補題\ref{lem:zone}（一定の高さと，一定の大きさ） & \texttt{zone\_is\_body}，\texttt{fixed\_sub\_zone}，\texttt{fixed\_no\_lines}，\texttt{halfleading\_noop}\\
   命題\ref{prop:sep}（アキを設定した行の性質） & (i)は\texttt{base\_le\_edge}，\texttt{edge\_fixed}，\texttt{margin\_le}，\texttt{zone\_group\_fits}，(ii)は\texttt{edge\_least}，\texttt{size\_least}，\texttt{lack\_nonneg}，(iii)は\texttt{edge\_ok}，\texttt{fits\_after}，\texttt{range\_nonempty}，\texttt{placed\_ok}，(iv)は\texttt{margin\_nonneg}，\texttt{margin\_le\_gamma}，\texttt{placed\_ok}，(v)は\texttt{reaches\_target}，\texttt{half\_mid}，(vi)は\texttt{baseline\_kept}\\
   命題\ref{prop:gap}（伸ばしたまとまりのアキ） & \texttt{exact\_gap}\\
   命題\ref{prop:par}（段落だけで高さの決まる行） & \texttt{stack\_target}\\
-  注意\ref{rem:jump}（段差） & \texttt{no\_jump}，\texttt{fixed\_sub\_zone}\\
+  注意\ref{rem:jump}（段差） & \texttt{no\_jump}，\texttt{fixed\_sub\_zone}，\texttt{default\_gamma\_le}，\texttt{zero\_gamma\_keeps}\\
   命題\ref{prop:half}，\ref{prop:linegap}（行間） & \texttt{halfleading\_fixed}，\texttt{centered\_gap}，\texttt{linegap\_fixed}，\texttt{linegap\_total}\\
   系\ref{cor:ptex}（支柱を大きくする方法） & \texttt{halfleading\_noop}，\texttt{linegap\_total}，\texttt{recipe}\\
   命題\ref{prop:rule}（横罫線のまとまり） & \texttt{group\_zero}，\texttt{rule\_spacing}，\texttt{group\_center}，\texttt{group\_center\_mid}，\texttt{span\_one}\\
@@ -855,11 +864,12 @@ Leanのファイルでは長さを有理数で表している．
     先頭のセルを行の中央へ寄せる量が，後のセルの収まる範囲に詰められる（手順\ref{proc:sep}の4）．
   \item 字の大きさの違うセルが並ぶ行で，アキ，はみ出してよい量，最小距離，\opt{percell}を設定したとき．
   \item はみ出してよい量と最小距離：和文でない字のセル，大きい字のセル，箱のセルについて，\opt{overhang}を設定しないとき，収まる値，超える値にしたとき．
-    \opt{inksep}を，\opt{rulesep}より小さい値，大きい値，\opt{rulesep}なしで設定したとき．
+    \opt{inksep}を，設定しないとき，\opt{rulesep}より小さい値，大きい値，\opt{rulesep}なしで設定したとき．
   \item 段落のセル：\texttt{p}列と\texttt{b}列の，2行と3行の段落．
     最終行に和文でない字のある段落．
     箱のセルと並べた行．
     支柱を持たない段落（\cs{parbox}）．
+    和文が段落の中にしかない行と，段落より高い箱のある行（アキを設定しないときと，設定したとき）．
   \item 伸ばしたまとまりのアキ：大きい字の行で，測ったアキが最小距離に等しいこと（命題\ref{prop:gap}）．
   \item 横罫線のまとまり：1本から4本，罫線の太さと間隔を変えて．
     行の間隔，罫線の中心の間隔，まとまりの中心の位置，表の高さ（命題\ref{prop:rule}，系\ref{cor:height}）．
@@ -869,7 +879,7 @@ Leanのファイルでは長さを有理数で表している．
 どれかが0回なら，照らし合わせは失敗する．
 
 \komidashi{この文書の例を，組むたびに確かめる}
-この文書の例の数値は，文書を組むときに，実際に組んだ表から測って出している．
+この文書の例の数値は，文書を組むときに，実際に組んだ表から計測して出している．
 命題の式から決まる値（例\ref{ex:delta}の差，例\ref{ex:leading}の行の大きさ，例\ref{ex:rule}の間隔など）は，測った値と比べ，食い違うとログに記録する．
 \texttt{doc/run.sh doc}は記録があると失敗する．
 マニュアル，技術編，タイポグラフィ編の数値も，同じ仕組みで出している．

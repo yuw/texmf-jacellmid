@@ -120,6 +120,14 @@ theorem reaches_target (τ κ lo hi : ℚ) (h1 : lo ≤ τ - κ) (h2 : τ - κ �
     κ + clamp (τ - κ) lo hi = τ := by
   rw [clamp_id _ _ _ h1 h2]; ring
 
+/-- 命題「中央に置く」の，段落のあるとき：いまの中心`κ`から，段落のいちばん上の行と
+いちばん下の行の位置`yt`，`yb`の平均だけ上の点は，動かす量が範囲に入っていれば，
+動かした後に目標に一致する -/
+theorem block_reaches_target (τ κ yt yb lo hi : ℚ)
+    (h1 : lo ≤ τ - (yt + yb) / 2 - κ) (h2 : τ - (yt + yb) / 2 - κ ≤ hi) :
+    κ + (yt + yb) / 2 + clamp (τ - (yt + yb) / 2 - κ) lo hi = τ := by
+  rw [clamp_id _ _ _ h1 h2]; ring
+
 /-- 命題「行のベースライン」：同じ量だけ動かした2つのセルのベースラインの差は，変わらない -/
 theorem baseline_kept (y1 y2 u : ℚ) : (y1 + u) - (y2 + u) = y1 - y2 := by ring
 
@@ -207,6 +215,20 @@ theorem edge_fixed (base Z γ : ℚ) (es : List ℚ) (h : ∀ e ∈ es, e ≤ Z)
 /-- 注意「段差」：最小距離`γ`が，一定の高さと一定の大きさの差以下なら，一定の大きさに収まる
 中身は，はじめから一定の高さの端から`γ`以上離れている -/
 theorem no_jump (R Z γ e : ℚ) (hγ : γ ≤ R - Z) (he : e ≤ Z) : e + γ ≤ R := by linarith
+
+/-- 注意「段差」：最小距離を設定しないとき（`γ = max 0 (α - ω)`）．一定の高さと一定の大きさの差
+`max l α - ω`が0以上なら，`γ`はその差以下である -/
+theorem default_gamma_le (l α ω : ℚ) (h : 0 ≤ max l α - ω) :
+    max 0 (α - ω) ≤ max l α - ω := by
+  apply max_le h
+  have h1 : α ≤ max l α := le_max_right l α
+  linarith
+
+/-- 注意「段差」：最小距離が0のとき，行の中にある中身（`e ≤ h0`）は，行を伸ばさない -/
+theorem zero_gamma_keeps (h0 R e : ℚ) (he : e ≤ h0) :
+    max (max h0 R) (e + 0) = max h0 R := by
+  rw [add_zero]
+  exact max_eq_left (le_trans he (le_max_left h0 R))
 
 /-- 一定の大きさに収まっている側に取る余白 -/
 def margin (R Z γ : ℚ) : ℚ := max 0 (min (R - Z) γ)

@@ -19,7 +19,7 @@
   \large Vertically centering Japanese text in table cells\\[.3\baselineskip]
   \normalsize Technical notes}
 \author{Yuwsuke Kieda}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -112,7 +112,7 @@ The difference between the two is the amount of shift $\delta$ (downward is posi
 \end{tabular}
 \end{jcmcenter}
 
-\begin{jcmfigure}{fig:principle}{One cell (magnified 6 times; the dotted line is the baseline, the dashed line is the center of the row, the frame is the body, and the thick line is its center)}
+\begin{jcmfigure}{fig:principle}{One cell (enlarged 6 times; the dotted line is the baseline, the dashed line is the center of the row, the frame is the body, and the thick line is its center)}
 \renewcommand\jcmdzoomwith{center,body,base}%
 \jcmdtwo{Not loaded}{\jcmdzoom[6]{pr0}{\jacellmiddisable}{\TabOne}}
         {Loaded}{\jcmdzoom[6]{pr1}{}{\TabOne}}
@@ -323,12 +323,19 @@ end
 \end{code}
 
 \subsection{Registration and removal}
+\label{sec:register}
 
 The callback is registered only inside the target environments (\opt{env}).
 Registration takes place in \texttt{env/}\meta{environment}\texttt{/before}, and removal in \texttt{/after}.
 Nesting is counted on the Lua side, and the callback is removed on leaving the outermost environment.
 Registration and removal are done with \texttt{luatexbase.add\_to\_callback} and \texttt{luatexbase.remove\_from\_callback}.
 \texttt{hpack\_filter} is called every time an \cs{hbox} is packed, so the callback is not registered outside tables.
+
+The settings of a table (Table~\ref{tab:luavars} in Section~\ref{sec:keys}) are kept for each table.
+In \texttt{tbl/init}, the table is given a serial number, the number is assigned locally to a \cs{count} register (\cs{jacellmid@tblid}), and the settings are passed to Lua together with the number.
+When a row is packed, the Lua side reads the register and uses the settings of that number.
+When an inner table has been finished, the register returns to the number of the outer table, so the following rows of the outer table are processed with the settings of the outer table.
+In a disabled table and in a table in vertical writing, the number stays 0, and the rows are not processed.
 
 The kind of processing is decided at the time of registration.
 \begin{jcmcenter}{tab:mode}{Kinds of processing in the node layer}
@@ -349,6 +356,7 @@ One row is processed in the following order (\texttt{process\_row} in \texttt{ja
   \item The strut of the row is located.
     It is the rule in the first cell of the row whose width is 0 and whose height and depth are specified.
     Nothing is done for a row without a strut (such as a row of \pkg{longtable} that consists only of rules).
+  \item If $\delta$ is not 0, rows of repeated rules (\texttt{leaders}) are aligned with the neighboring glyphs (Section~\ref{sec:move}).
   \item If a clearance from horizontal rules is set, the height and depth of the row are determined and the contents are moved by the procedure of Section~\ref{sec:sep}, and the processing ends (\texttt{process\_row\_sep}).
   \item If the sum of the height and depth of the row is larger than the sum of the height and depth of the strut (a difference of more than 0.01\,pt), the row is regarded as a tall row.
     If the row is not a tall row and the kind is not \texttt{all}, the processing ends here.
@@ -362,16 +370,27 @@ One row is processed in the following order (\texttt{process\_row} in \texttt{ja
 
 What is moved is what lies directly inside a cell.
 \begin{jcmcenter}{tab:move}{What is moved and how}
-\begin{tabular}{ll}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.4\linewidth}>{\raggedright\arraybackslash}p{.5\linewidth}}
 \toprule
   Node & Treatment\\\midrule
   Glyph (\texttt{glyph}) & The amount is added to \texttt{yoffset} (upward is positive)\\
   Box (\texttt{hlist}, \texttt{vlist}) & The amount is subtracted from \texttt{shift} (downward is positive)\\
   Discretionary (\texttt{disc}) & \texttt{pre}, \texttt{post} and \texttt{replace} inside it are moved in the same way\\
+  Repeated rules (\texttt{glue} with \texttt{leaders}) & The amount is added to the height of the rule and subtracted from its depth. Only rules whose height and depth are both specified\\
+  Repeated boxes (the same) & If the repeated box is a horizontal box, its contents are moved in the same way\\
   Rule (\texttt{rule}) & Not moved\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
-Rules, fills of \pkg{colortbl}, and struts are all \texttt{rule} nodes, so they do not move.
+Rules and struts are \texttt{rule} nodes, so they do not move.
+A fill of \pkg{colortbl} is a row of repeated rules (\texttt{leaders}) whose height and depth are running, and it follows the size of the row.
+It is not moved either.
+Underlines (of \pkg{lua-ul} and others) and \cs{hrulefill} are repeated rules whose height and depth are specified, and \cs{dotfill} is repeated boxes.
+
+The macro layer (the baseline shift of \hologo{LuaTeX}-ja) moves glyphs by $\delta$, but does not move repeated rules.
+Therefore, when a row is processed, the repeated rules in the cells (including those inside boxes) are examined, and if the \texttt{yoffset} of the neighboring glyph in the same list (searched for after it, then before it; the first glyph inside an unshifted box is also examined) is equal to $-\delta$, the rule is lowered by $\delta$ as well.
+The rules do not move where the glyphs have not been moved (a cell with \cs{jacellmidoff}, a box typeset outside the table).
+Those in a vertical list are not handled.
+The rows of a finished table (an inner table) are not entered (this was done when the rows of that table were packed).
 Where a ``-'' is written, a \texttt{disc} node results, and the visible hyphen glyph is inside \texttt{replace}.
 If the inside of the \texttt{disc} is not moved, only the hyphen remains at its original height.
 
@@ -390,9 +409,16 @@ The lookup is made for each font, so the body of the corresponding size is obtai
 Glyphs in superscripts, in subscripts, and inside \cs{raisebox} do not qualify.
 $-\delta$ is also accepted because Japanese characters in math are wrapped in a box one by one, and \hologo{LuaTeX}-ja lowers that box by $\delta$.
 
+Japanese glyphs on the lines of a paragraph are also used.
+The contents of a cell of a \texttt{p} column and the like, and of a \cs{parbox}, are a vertical box that holds the lines of the paragraph (\texttt{hlist} with subtype 1).
+From a Japanese glyph on such a line, the center measured from the baseline of that line is obtained (the position of the line in the vertical box is not added).
+The position of the paragraph as a whole is handled by the positions of its top line and bottom line ($y^+$ and $y^-$ of Section~\ref{sec:lines}), and the current center is moved toward the target minus $(y^++y^-)/2$.
+The midpoint between the top line and the bottom line of the paragraph comes to the target.
+Japanese glyphs in a vertical box that is not a line of a paragraph (a fraction, limits above and below, a nested table) are not used.
+
 How the amount of shift is determined depends on \opt{baseline}.
 \begin{itemize}
-  \item \opt{baseline=cell}: each cell is moved by the difference between the target and its current center.
+  \item \opt{baseline=cell}: each cell is moved by the difference between the target (minus the $(y^++y^-)/2$ above when there is a paragraph) and its current center.
     Cells without Japanese text are not moved.
     If the contents of the cell (glyphs and boxes; rules are excluded) would go beyond the top or the bottom of the row as a result of the move, the amount is reduced to the point where they do not.
     The cell that determines the height of the row thereby does not move.
@@ -406,7 +432,7 @@ In a row for which a clearance from horizontal rules is set, the cells to move a
 \section{Clearance from horizontal rules}
 \label{sec:sep}
 
-A row for which any of \opt{rulesep} (the values above and below are written $\alpha$ and $\beta$), \opt{overhang} ($\omega$), and \opt{inksep} (the values above and below are written $\gamma^+$ and $\gamma^-$; when not set, they are $\alpha$ and $\beta$) is set is processed by \texttt{process\_row\_sep}.
+A row for which any of \opt{rulesep} (the values above and below are written $\alpha$ and $\beta$), \opt{overhang} ($\omega$), and \opt{inksep} (the values above and below are written $\gamma^+$ and $\gamma^-$; when not set, they are $\max(0,\alpha-\omega)$ and $\max(0,\beta-\omega)$) is set is processed by \texttt{process\_row\_sep}.
 The formulas and the proofs of their properties are in the section ``Clearance from horizontal rules'' of the theory notes (\texttt{jacellmid-theory-en.pdf}).
 
 \subsection{How the extent of the contents is measured}
@@ -448,6 +474,7 @@ Measured by the outer dimensions of the box, a paragraph cell appears to have th
 The extent obtained in this way lies inside the outer dimensions of the box.
 
 \subsection{Lines of a paragraph}
+\label{sec:lines}
 
 For a vertical box inside a cell, if the horizontal boxes at its beginning and at its end are lines of a paragraph (subtype 1) or rows of a table (subtype 4), the positions of their baselines are recorded (\texttt{cell\_lines}, \texttt{vbox\_lines}).
 Over all the cells of the row, the position $y^+\ge 0$ of the topmost line and the position $y^-\le 0$ of the bottommost line are obtained.
@@ -525,8 +552,16 @@ When the \cs{hline} before the replacement differs from the expected definitions
 
 \cs{cline} is not replaced.
 The \cs{cline} of \hologo{LaTeX} inserts a negative space of the thickness of the rule after the rule.
-\pkg{longtable} switches \cs{hline} to its own definition (\cs{LT@hline}) inside the environment, so the replacement \cs{hline} is not used for the horizontal rules of \pkg{longtable}, and the compensation has no effect.
-\cs{toprule} and the other rules of \pkg{booktabs} do not use \cs{hline}, so the compensation has no effect on them either.
+\cs{toprule} and the other rules of \pkg{booktabs} do not use \cs{hline}, so the compensation has no effect on them.
+
+\pkg{longtable} switches \cs{hline} to its own definition (\cs{LT@hline}) inside the environment, so the replacement \cs{hline} is not used.
+The horizontal rules of \pkg{longtable} are compensated by replacing \cs{LT@hline} (at \verb|\begin{document}|, when \pkg{longtable} is loaded).
+\cs{LT@hline} typesets one rule as a row with the rule, a space that goes back by the thickness of the rule, and a row with the same rule (when a page break falls between them, the rule appears both at the end of the page and at the beginning of the next page).
+This sequence is kept: the original \cs{LT@hline} is called once for each rule, with a space of $-T/2$ before and after the group and a space of \cs{doublerulesep} between the rules.
+A penalty that forbids a page break is placed before each of the spaces before and after the group.
+When the compensation is disabled, the original \cs{LT@hline} is called as it is.
+Since \cs{LT@hline} itself is replaced, the test by which \pkg{booktabs} detects that it is inside \pkg{longtable} (whether \cs{hline} equals \cs{LT@hline}) is not affected.
+The space between the rules is not filled with the color of \cs{doublerulesepcolor}.
 
 \section{Re-evaluating the settings for each table}
 \label{sec:lazy}
@@ -612,8 +647,9 @@ Inside the definitions of the keys, ``='' is not written (it would be taken as t
 Assignments to \cs{count} registers are written without ``=''.
 
 In \texttt{tbl/init}, the values on the \hologo{TeX} side are passed to the Lua table \texttt{jacellmid}.
+Those from \texttt{baseline} to \texttt{inksep} are stored in \texttt{tables} for each table, and when a row is packed, those of the table of that row are copied (Section~\ref{sec:register}).
 \begin{jcmcenter}{tab:luavars}{Variables of the Lua table \texttt{jacellmid}}
-\begin{tabular}{ll}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.6\linewidth}}
 \toprule
   Variable & Contents\\\midrule
   \texttt{mode} & Kind of processing (\texttt{off}, \texttt{tall}, \texttt{all})\\
@@ -625,6 +661,7 @@ In \texttt{tbl/init}, the values on the \hologo{TeX} side are passed to the Lua 
   \texttt{overhang} & Value of \opt{overhang} (sp)\\
   \texttt{inksep} & Value of \opt{inksep} (sp). $-1$ when it is not set\\
   \texttt{nest} & Depth of nesting of the target environments\\
+  \texttt{tables} & Table that maps the serial number of a table to its settings (\texttt{baseline} to \texttt{inksep})\\
   \texttt{debug} & When true, the processing of each row is written to the log\\
   \texttt{version} & Version\\\bottomrule
 \end{tabular}
@@ -696,7 +733,13 @@ It has been confirmed that the tests fail when a part of the implementation is c
   Superscript Japanese text is used as the reference & The baselines of the row and the center of the body do not match\\
   The coloring of \pkg{colortbl} is not done & The colors of the rules do not match\\
   Rows are caught with the callback that the file of \pkg{lua-ul} creates & \texttt{deps} fails (without the file, tall rows are not repositioned)\\
-  The settings are not re-evaluated for each table & The height of a table in \cs{small} and the result of an increment or decrement do not match\\\bottomrule
+  The settings are not re-evaluated for each table & The height of a table in \cs{small} and the result of an increment or decrement do not match\\
+  The settings passed last are used to process a row & The height of the rows after a nested table does not match\\
+  Repeated rules are not moved & The positions of the rules and of the neighboring glyphs do not match\\
+  Running rules are moved as well & In a cell with a fill, the number of rules does not match\\
+  The rules in the rows of an inner table are examined again & In a nested table, the positions of the rules and of the glyphs do not match\\
+  Japanese glyphs on the lines of a paragraph are not used & The position of the box of the paragraph does not match\\
+  The space after the rules of \pkg{longtable} is not inserted & The line pitch in \pkg{longtable} does not match\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
 
@@ -710,19 +753,16 @@ For this reason, the structure tree (elements and text) is extracted and compare
 \label{sec:known}
 
 \begin{itemize}
-  \item \kyocho{When only \opt{overhang} is set}. The default of \opt{inksep} is the same as \opt{rulesep}, so at the point where the contents exceed the fixed size, the height of the row increases at once by the amount of \opt{overhang}.
   \item \kyocho{Formulas with limits above and below}. A vertical box of math begins and ends with a kern, so it is measured by its outer dimensions.
     The clearance measured from the ink bounds is larger by the space outside the limits above and below.
   \item \kyocho{How the height and depth of a box are computed}. Whether struts are excluded is decided by whether the height and depth of the box agree with the values computed from its contents.
     The computation is a copy of the rules of \hologo{LuaTeX}.
     A box that is judged not to agree is measured by its outer dimensions (the struts inside that box are not excluded).
   \item \kyocho{Fills of a nested table}. The fills of \pkg{colortbl} (\texttt{leaders}) in a table placed inside a cell are not counted in the extent of the contents.
-  \item \kyocho{Paragraph cells}. The contents of a cell of a \texttt{p} column and the like are a box with a vertical list, and the Japanese text inside it is not used to determine the amount of shift.
-  \item \kyocho{\pkg{tabularx}}. The \texttt{tabularx} environment is not a target of the node layer by default (the hooks of the environment need to be registered under the name \texttt{tabularx}).
-    \cs{jacellmidaddenv} adds it.
-  \item \kyocho{Underlines of \pkg{lua-ul}}. An underline is neither a glyph nor a box, so it is not moved.
-    When the glyphs are moved, the underline remains at its original position.
-  \item \kyocho{Rules of \pkg{longtable} and \pkg{booktabs}}. The compensation for the rule thickness has no effect (Section~\ref{sec:hline}).
+  \item \kyocho{Repeated rules}. Those in a list without a neighboring glyph (an \cs{hrulefill} in a box without characters, for example) do not follow the amount by which the macro layer moves the glyphs.
+    For the clearance from horizontal rules, they are not counted in the extent of the contents.
+  \item \kyocho{Kind of processing in nested tables}. The kind of processing (\texttt{off}, \texttt{tall}, \texttt{all}) is determined on entering the outermost target environment and does not change in an inner table.
+  \item \kyocho{Rules of \pkg{booktabs}}. The compensation for the rule thickness has no effect (Section~\ref{sec:hline}).
   \item \kyocho{\pkg{tabularray}}. It does not use \cs{halign}, so it is not a target.
   \item \kyocho{Vertical writing}. Nothing is done.
 \end{itemize}

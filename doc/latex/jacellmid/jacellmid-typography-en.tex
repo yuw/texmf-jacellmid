@@ -41,7 +41,7 @@
   \large Vertical position and clearance within the rows of a table\\[.3\baselineskip]
   \normalsize Typography}
 \author{Yuwsuke Kieda}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -345,7 +345,7 @@ In a table for which a clearance is set, \pkg{jacellmid} determines the height o
   \item The height of a row is determined by the body of Japanese text at the base size of the table and the specified clearance.
     This height does not depend on the contents of the row (\kyocho{fixed height}).
   \item A row whose contents fit within the range obtained by adding the specified amount (\opt{overhang}) above and below the body of Japanese text (\kyocho{fixed size}) is left at the fixed height.
-  \item Only a row whose contents exceed that range is extended, to the size at which the specified distance (\opt{inksep}; the same as \opt{rulesep} if not specified) can be taken from the contents.
+  \item Only a row whose contents exceed that range is extended, to the size at which the specified distance (\opt{inksep}; the value of \opt{rulesep} minus \opt{overhang} if not specified) can be taken from the contents.
     The amount of extension is only what is needed.
 \end{itemize}
 For the Latin ``g'', parentheses, and subscripts in formulas, the ink bounds extend outside the body of Japanese text.
@@ -513,7 +513,7 @@ With \opt{baseline=cell}, item 4 is dropped and item 5 is kept.
   Font size of each cell & Determined at the base size & Determined at the size of that cell (\opt{percell})\\
   Clearance between the contents and horizontal rules & As in \hologo{LaTeX} (no setting) & A dimension, half the line gap, or the line gap (\opt{rulesep})\\
   Amount by which the contents may extend outside the body of Japanese text & 0 (the row is extended by the amount of the overhang) & Specify the amount (\opt{overhang})\\
-  Distance between the contents that exceed the allowed overhang and the horizontal rule & Same as the clearance & Set a different value (\opt{inksep})\\
+  Distance between the contents that exceed the allowed overhang and the horizontal rule & The clearance minus the allowed overhang & Set a different value (\opt{inksep})\\
   Horizontal rules and line pitch & As in \hologo{LaTeX} (rows are separated by the thickness of the rule) & Compensate for the thickness of the rule (\opt{rulecompensate})\\\bottomrule
 \end{tabular}
 \end{jcmcenter}

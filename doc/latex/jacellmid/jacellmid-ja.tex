@@ -7,7 +7,7 @@
 %%
 %% LuaLaTeXで2回組む．先にjacellmid-doc-booktabs.tex（LuaLaTeX）と
 %% jacellmid-doc-uptex.tex（upLaTeX）を組んでおくこと（./run.sh docがまとめて行う）．
-%% 見本の表は実際にjacellmidで組み，寸法は組んだあとで測って出している（jacellmid-doc.sty）．
+%% 見本の表は実際にjacellmidで組み，寸法は組んだあとで計測して出している（jacellmid-doc.sty）．
 \documentclass[paper=a4,fontsize=10pt]{jlreq}
 \usepackage{jacellmid-doc}
 \usepackage{hyperref}
@@ -72,7 +72,7 @@
   \large 表のセルの中で和文を天地中央に置く\\[.3\baselineskip]
   \normalsize マニュアル}
 \author{木枝祐介}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -83,9 +83,10 @@
 \hologo{LuaTeX}-jaと(u)\pTeX{}で使える．
 この文書は使い方を述べる．
 仕組みは技術編（\texttt{jacellmid-technical-ja.pdf}），何を揃えて何を動かさないかの判断はタイポグラフィ編（\texttt{jacellmid-typography-ja.pdf}），手順とその性質の証明は理論編（\texttt{jacellmid-theory-ja.pdf}）にある．
+この3編は，リポジトリ（\url{https://github.com/yuw/texmf-jacellmid}）の\texttt{doc/latex/jacellmid/}にある（CTANの配布物には含まれない）．
 
 この文書の見本と数値は，A4判，10\,ptの\pkg{jlreq}で組んだものである（行送り\jcmddim{\baselineskip}，全角\jcmddim{\zw}）．
-数値はこの文書を組むたびに測って出している．
+数値はこの文書を組むたびに計測して出している．
 クラスや字の大きさが違えば値は変わる．
 
 \tableofcontents
@@ -192,11 +193,11 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
   \opt{tall} & \opt{true} & 背の高い行を，組み上がった行の中央に置き直す（\ref{sec:opt-tall}節）\\
   \opt{baseline} & \opt{row} & 背の高い行で，行のベースラインを揃える（\opt{row}）か，セルごとに中央へ寄せる（\opt{cell}）か（\ref{sec:opt-baseline}節）\\
   \opt{percell} & \opt{false} & セルごとに字の大きさが違うときに，その大きさで中央を求める（\ref{sec:opt-percell}節）\\
-  \opt{env=}\verb|{...}| & \verb|tabular,| \verb|tabular*| & 行を置き直す処理を働かせる環境（\ref{sec:opt-env}節）\\
+  \opt{env=}\verb|{...}| & \verb|tabular,| \verb|tabular*,| \verb|tabularx| & 行を置き直す処理を働かせる環境（\ref{sec:opt-env}節）\\
   \opt{rulesep} & 設定なし & 和文のボディーと横罫線とのアキ．行の高さを決める．寸法，\opt{halfleading}，\opt{linegap}（\ref{sec:opt-rulesep}節）\\
   \opt{abovesep}，\opt{belowsep} & 設定なし & 上だけ，下だけのアキ\\
   \opt{overhang} & 0\,pt & 中身が和文のボディーからはみ出してよい量．この範囲に収まる行は伸ばさない\\
-  \opt{inksep} & \opt{rulesep}と同じ & はみ出してよい量を超えた中身と，横罫線との最小距離\\
+  \opt{inksep} & \opt{rulesep}${}-{}$\allowbreak\opt{overhang} & はみ出してよい量を超えた中身と，横罫線との最小距離\\
   \opt{rulecompensate} & \opt{false} & 横罫線の太さを相殺する．アキを設定すると\opt{true}になる（\ref{sec:opt-rulecomp}節）\\
   \opt{reset} & & アキと罫線の相殺の設定を，既定に戻す\\\bottomrule
 \end{tabular}
@@ -276,6 +277,7 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
 \jcmdexpect{tl2}{r[1].c[1].diff}{0pt}%
 
 動かすのは，文字と，文字を含む箱である．
+下線や\cs{hrulefill}，\cs{dotfill}のように，罫や箱を並べたもの（\texttt{leaders}）も，字と一緒に動かす．
 罫線（\pkg{colortbl}の塗りを含む）は動かさない．
 動かした結果が行からはみ出すときは，はみ出さない所までで止める．
 行の高さを決めている当のセルは動かない．
@@ -291,6 +293,8 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
   \item 文字を含むどのセルも行からはみ出さない範囲に，その量を詰める．
   \item 文字を含まないセル（\cs{rule}や図だけのセル）は，揃える対象にも，はみ出しの判定にも入れない．
   \item 上付き，下付きの中の和文は，量を決めるのに使わない．
+  \item 段落のセル（\texttt{p}列など）や\cs{parbox}の行にある和文も，量を決めるのに使う．
+    段落のあるときは，段落のいちばん上の行からいちばん下の行までの中央を，行の中央へ寄せる．
 \end{itemize}
 \opt{baseline=cell}では，セルごとに，その中の和文を行の中央へ寄せる．
 セルごとに量が違うので，ベースラインは揃わない．
@@ -384,15 +388,14 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
 \label{sec:opt-env}
 
 行のセルが出そろった時点で働く処理（背の高い行，\opt{percell}，横罫線とのアキ）は，対象の環境の中でだけ動く．
-既定の対象は\texttt{tabular}と\texttt{tabular*}である．
+既定の対象は，\texttt{tabular}，\texttt{tabular*}と，\pkg{tabularx}の\texttt{tabularx}である．
 数式の中の\texttt{array}や\pkg{longtable}にも働かせるには，\opt{env}に環境名を並べるか，\cs{jacellmidaddenv}で加える．
 \begin{code}
-\usepackage[env={tabular,tabular*,array,longtable}]{jacellmid}
+\usepackage[env={tabular,tabular*,tabularx,array,longtable}]{jacellmid}
 \jacellmidaddenv{longtable}
 \end{code}
 支柱だけで高さの決まる行の天地中央は，\opt{env}に関係なく，\pkg{array}を使うどの表にも効く．
-\pkg{tabularx}の\texttt{tabularx}環境は，既定では対象でない．
-\verb|\jacellmidaddenv{tabularx}|で加える．
+パッケージのオプションの\opt{env}に環境名を並べたときは，並べた環境だけが対象になる．
 
 \subsection{\opt{rulesep}，\opt{overhang}，\opt{inksep}：セルと横罫線とのアキ}
 \label{sec:opt-rulesep}
@@ -409,7 +412,7 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
     中身がこの範囲に収まっている行は一定の高さのままになる．
     既定は0\,ptである．
   \item \opt{inksep}：一定の大きさを超えた中身と，行の上端，下端との最小距離である．
-    設定しなければ，\opt{rulesep}と同じ値になる．
+    設定しなければ，\opt{rulesep}から\opt{overhang}を引いた値になる（0\,ptより小さくはならない）．
 \end{itemize}
 中身が一定の大きさを超えた行は，中身から最小距離を取れる大きさまで伸びる．
 字のないセル（図など）では超えた側の行の端だけが伸びる．
@@ -507,7 +510,7 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
 \begin{jcmfigure}{fig:overhang}{\opt{overhang}と\opt{inksep}（設定は表\ref{tab:overhang}の(a)，(b)，(c)）}
 \jcmdthree{(a)}{\jcmdsample{oh1}{\jacellmidsetup{rulesep=halfleading}}{\TabOver}}
           {(b)}{\jcmdsample{oh2}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw}}{\TabOver}}
-          {(c)}{\jcmdsample{oh3}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw,inksep=1.5pt}}{\TabOver}}
+          {(c)}{\jcmdsample{oh3}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw,inksep=.5pt}}{\TabOver}}
 \end{jcmfigure}
 \jcmdmeasure{oh0}{}{\TabOver}%
 
@@ -523,16 +526,18 @@ TEXMFAUXTREES=/path/to/texmf-jacellmid,
 \end{jcmcenter}
 \jcmdexpect{oh2}{r[1].tot}{\baselineskip}\jcmdexpect{oh2}{r[2].tot}{\baselineskip}%
 \jcmdexpect{oh2}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[2].tot}{\baselineskip}%
-\jcmdexpect{oh3}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[4].tot}{\dimexpr\dp\strutbox+17.5pt\relax}%
-\jcmdexpect[400]{oh2}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
-設定は，(a)が\verb|rulesep=halfleading|，(b)がそれに\verb|overhang=.2\zw|を加えたもの，(c)がさらに\verb|inksep=1.5pt|を加えたものである．
+\jcmdexpect{oh3}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[4].tot}{\dimexpr\dp\strutbox+16.5pt\relax}%
+\jcmdexpect[400]{oh1}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{oh2}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2-.2\zw\relax}%
+設定は，(a)が\verb|rulesep=halfleading|，(b)がそれに\verb|overhang=.2\zw|を加えたもの，(c)がさらに\verb|inksep=.5pt|を加えたものである．
 (a)では，欧文の行と添え字の行が，下にはみ出した分だけ大きくなる．
 (b)ではこの2つの行が和文の行と同じ高さになる．
 図の行は，図（高さ16\,pt）が一定の大きさを超えているので，図の上端から最小距離の所まで，上にだけ伸びる．
-最小距離は，(a)と(b)では\opt{rulesep}と同じ\jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}，(c)では1.5\,ptである．
+最小距離は，(a)では\opt{rulesep}と同じ\jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}，(b)では\opt{rulesep}から\opt{overhang}を引いた\jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2-.2\zw}，(c)では0.5\,ptである．
 
-\opt{overhang}だけを設定すると，中身が一定の大きさを超えた所で，行の高さが\opt{overhang}の分だけ一度に増える（一定の大きさの端まで来た中身は，行の端から「\opt{rulesep}$-$\opt{overhang}」の所にあり，超えると\opt{rulesep}と同じ距離を取るため）．
-行の高さを中身の大きさに応じて切れ目なく変えるには，\opt{inksep}を「\opt{rulesep}$-$\opt{overhang}」以下にする．
+\opt{inksep}を設定しないとき，一定の大きさの端まで来た中身は，行の端からちょうど最小距離の所にある．
+中身がそれより大きくなると，行は，超えた分だけ伸びる．
+\opt{inksep}を「\opt{rulesep}$-$\opt{overhang}」より大きくすると，中身が一定の大きさを超えた所で，行の高さが，その差の分だけ一度に増える．
 
 \subsubsection*{段落のセル}
 
@@ -670,7 +675,8 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 \jcmdexpect{rce1}{total}{3\baselineskip}%
 
 \cs{cline}は，\hologo{LaTeX}がもとから行を離さないように引くので，変えていない．
-\pkg{longtable}の横罫線（\ref{sec:longtable}節）と，\pkg{booktabs}の\cs{toprule}など（\ref{sec:booktabs}節）には効かない．
+\pkg{longtable}の横罫線にも効く（\ref{sec:longtable}節）．
+\pkg{booktabs}の\cs{toprule}などには効かない（\ref{sec:booktabs}節）．
 
 \subsection{\opt{reset}：アキの設定を戻す}
 
@@ -831,8 +837,9 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 
 段落のセルにも同じ量のずらしが効く．
 \texttt{c}列などのセルと\texttt{p}列のセルの1行目のベースラインは，揃ったままになる．
-背の高い行で中身を置き直すとき，段落のセル（\pkg{tabularx}の\texttt{X}列を含む）の中の和文は，動かす量を決めるのに使わない．
-段落のセルだけに和文のある行は置き直さない．
+背の高い行で中身を置き直すときは，段落のセル（\pkg{tabularx}の\texttt{X}列を含む）の行にある和文も，動かす量を決めるのに使う．
+段落のセルだけに和文のある行では，段落のいちばん上の行からいちばん下の行までの中央を，行の中央へ寄せる．
+行の高さを段落が決めているときは，動かす量は0になる．
 
 \subsection{\pkg{colortbl}}
 \label{sec:colortbl}
@@ -942,7 +949,9 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 \label{sec:longtable}
 
 支柱だけで高さの決まる行の天地中央は\pkg{longtable}にも効く．
-横罫線の太さの相殺は，\pkg{longtable}の横罫線には効かない（\pkg{longtable}は，環境の中で\cs{hline}を自分の定義に入れ替える）．
+横罫線の太さの相殺（\opt{rulecompensate}）も，\pkg{longtable}の横罫線に効く．
+続けて書いた\cs{hline}は，\cs{doublerulesep}の間隔で並べ，まとまりの中心を行の境に置く．
+このとき，罫線の間を\cs{doublerulesepcolor}（\pkg{colortbl}）の色では塗らない．
 背の高い行，\opt{percell}，横罫線とのアキを\pkg{longtable}に働かせるには，\verb|\jacellmidaddenv{longtable}|を書く（\ref{sec:opt-env}節）．
 \pkg{longtable}は，\pkg{array}も読み込まれているときに対象になる（\pkg{jacellmid}が\pkg{array}を読み込む）．
 
@@ -950,6 +959,8 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 
 セルの中に置いた\texttt{tabular}，\verb|\parbox[c]|，\verb|minipage[c]|，行内の数式は，\hologo{LuaTeX}-jaでは，セルの字と同じ量だけ動く（これらは数式の軸を基準に置かれ，\hologo{LuaTeX}-jaはベースラインを動かすと数式の軸も動かす）．
 内側の表は内側の表として中身を動かす量を求める．
+設定（アキ，\opt{baseline}など）は表ごとに評価し，内側の表を組み終えたあとの外側の行には，外側の表の設定を使う．
+無効にした内側の表（\cs{jacellmiddisable}）の行は，置き直さない．
 
 \subsection{タグ付きPDF}
 
@@ -961,9 +972,11 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 \subsection{\pkg{lua-ul}}
 
 \pkg{lua-ul}を読み込んだ文書でも，\pkg{jacellmid}の結果は変わらない．
-ただし，\pkg{lua-ul}の下線（\cs{underLine}など）は，\pkg{jacellmid}が字を動かしても，動かない．
-支柱だけで高さの決まる行では，字と下線の位置が，中身を下げた量（\cs{jacellmiddelta}）だけずれる．
-背の高い行では字を置き直した量だけずれる．
+\pkg{lua-ul}の下線，取り消し線，マーカー（\cs{underLine}，\cs{strikeThrough}，\cs{highLight}）は，字と同じ量だけ動く．
+\cs{hrulefill}も同じである．
+動かすのは，高さと深さの両方が決まっている罫を並べたもので，同じ並びの中のとなりの字が動いているときである．
+行を置き直す処理が働かない所（対象でない環境，\opt{tall=false}だけを指定した表）では動かさない．
+字のない箱の中に\cs{hrulefill}だけを置いたもの（\verb|\makebox[5em]{\hrulefill}|など）は，支柱だけで高さの決まる行では動かない．
 
 \section{制限事項}
 
@@ -974,13 +987,11 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
   \item \kyocho{(u)\pTeX{}}．背の高い行，\opt{baseline}，\opt{percell}，列やセルごとの切り換え，行ごとのアキ，\opt{overhang}，\opt{inksep}はない（\ref{sec:engine}節）．
   \item \kyocho{字が支柱より高いセル}．セルの中で\cs{Large}などにして，字が支柱より高くなると，字を動かした分だけ行の高さが変わることがある．
     このときは，表の高さは\pkg{jacellmid}の有無で同じにならない．
-  \item \kyocho{\opt{overhang}だけを設定したとき}．中身が一定の大きさを超えた所で，行の高さが\opt{overhang}の分だけ一度に増える（\ref{sec:opt-rulesep}節）．
   \item \kyocho{総和などの上下の限界}．数式は箱の外形で測る．
     上下の限界の外側の余白の分だけ，インク境界で測ったアキは大きくなる．
   \item \kyocho{入れ子の表の塗り}．セルの中に置いた表の\pkg{colortbl}の塗りは，中身の範囲に数えない．
-  \item \kyocho{\pkg{longtable}と\pkg{booktabs}の罫線}．太さの相殺は効かない（\ref{sec:longtable}節，\ref{sec:booktabs}節）．
-  \item \kyocho{\pkg{lua-ul}の下線}．字と一緒には動かない．
-  \item \kyocho{行を置き直す処理の対象}．既定では\texttt{tabular}と\texttt{tabular*}だけである．
+  \item \kyocho{\pkg{booktabs}の罫線}．太さの相殺は効かない（\ref{sec:booktabs}節）．
+  \item \kyocho{行を置き直す処理の対象}．既定では\texttt{tabular}，\texttt{tabular*}，\texttt{tabularx}だけである．
     数式の中の\texttt{array}と\pkg{longtable}は\opt{env}で加える．
 \end{itemize}
 
@@ -989,6 +1000,8 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
 
 説明書には日本語版（ファイル名の末尾が\texttt{-ja}）と英語版（\texttt{-en}）がある．
 表\ref{tab:files}には日本語版の名前を挙げる．
+技術編，タイポグラフィ編，理論編と，テスト，Leanのファイルは，CTANの配布物には含まれない．
+リポジトリ（\url{https://github.com/yuw/texmf-jacellmid}）にある．
 
 \begin{jcmcenter}{tab:files}{配布物}
 \begin{tabular}{l>{\raggedright\arraybackslash}p{.52\linewidth}}
@@ -1003,23 +1016,24 @@ $n$本の\cs{hline}のまとまりの厚さは$n\times$\cs{arrayrulewidth}$+(n-1
   \quad\texttt{jacellmid.lua} & 行を置き直す処理（\hologo{LuaTeX}）\\
   \multicolumn{2}{l}{\texttt{doc/latex/jacellmid/}}\\
   \quad\texttt{jacellmid-ja.pdf} & マニュアル（この文書）\\
+  \quad\texttt{jacellmid-doc.sty}，\texttt{.lua} & 説明書の共通部品（見本と実測）\\
+  \quad\texttt{jacellmid-doc-*.tex}，\texttt{.dat} & 説明書に載せる実測値を作る文書と，その結果\\
+  \quad\texttt{README.md}，\texttt{README-ja.md} & 概要（英語版，日本語版）\\
+  \quad\texttt{LICENSE} & ライセンス\\
+  \multicolumn{2}{l}{リポジトリにだけあるもの}\\
   \quad\texttt{jacellmid-technical-ja.pdf} & 技術編\\
   \quad\texttt{jacellmid-typography-ja.pdf} & タイポグラフィ編\\
   \quad\texttt{jacellmid-theory-ja.pdf} & 理論編\\
-  \quad\texttt{jacellmid-doc.sty}，\texttt{.lua} & 説明書の共通部品（見本と実測）\\
-  \quad\texttt{jacellmid-doc-*.tex}，\texttt{.dat} & 説明書に載せる実測値を作る文書と，その結果\\
-  \multicolumn{2}{l}{そのほか}\\
   \quad\texttt{doc/run.sh} & テストと説明書を組むスクリプト\\
   \quad\texttt{doc/test/} & テストの文書\\
-  \quad\texttt{lean/} & 理論編の命題の，Leanによる確認\\
-  \quad\texttt{README.md}，\texttt{README-ja.md} & 概要（英語版，日本語版）\\
-  \quad\texttt{LICENSE} & ライセンス\\\bottomrule
+  \quad\texttt{lean/} & 理論編の命題の，Leanによる確認\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
 
 \section{テスト}
 \label{sec:test}
 
+テストはリポジトリにある（\ref{sec:files}節）．
 \texttt{doc/run.sh}で，テストと説明書を組む．
 \texttt{doc/}に移ってから実行する．
 

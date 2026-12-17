@@ -2,7 +2,7 @@
 
 表のセルの中で和文を天地中央に置くLaTeXパッケージ（LuaTeX-ja，(u)pTeX）．
 
-版20261215.0，2026年12月15日．
+版20261217.0，2026年12月17日．
 作者：木枝祐介（Yuwsuke Kieda）
 
 英語のREADMEは`README.md`にある．
@@ -55,12 +55,12 @@ LaTeXの表では，セルの中身はベースラインの上に置かれ，行
 | `tall=true`／`false` | `true` | 背の高い行を，組み上がった行の中央に置き直す | ― |
 | `baseline=row`／`cell` | `row` | 置き直すとき，`row`は字を含むセルを同じ量だけ動かして行のベースラインを揃える．`cell`はセルごとに和文を行の中央へ寄せる | ― |
 | `percell` | 切 | セルごとに字の大きさが違うときに，その大きさで中央を求める | ― |
-| `env={...}` | `{tabular,tabular*}` | 行を置き直す処理を働かせる環境．数式の中の`array`，`longtable`，`tabularx`は，ここか`\jacellmidaddenv`で加える | ― |
+| `env={...}` | `{tabular,tabular*,tabularx}` | 行を置き直す処理を働かせる環境．数式の中の`array`と`longtable`は，ここか`\jacellmidaddenv`で加える | ― |
 | `rulesep=`値 | なし | 和文のボディーと横罫線とのアキ（上下とも）．値は寸法，`+2pt`のような増減，`halfleading`（行間の半分），`linegap`（行間） | ○※ |
 | `abovesep=`寸法 | なし | 上のアキだけを指定する | ○ |
 | `belowsep=`寸法 | なし | 下のアキだけを指定する | ○ |
 | `overhang=`寸法 | `0pt` | 中身が和文のボディーからはみ出してよい量．この範囲に収まる行は伸ばさない | ― |
-| `inksep=`寸法 | `rulesep`と同じ | はみ出してよい量を超えた中身と，横罫線との最小距離 | ― |
+| `inksep=`寸法 | `rulesep`−`overhang` | はみ出してよい量を超えた中身と，横罫線との最小距離 | ― |
 | `rulecompensate=true`／`false` | 自動 | `\hline`の太さを相殺する．アキを指定すると有効になる | ○ |
 | `reset` | ― | アキと罫線の相殺を，設定なしに戻す（ほかのキーは変えない） | ○ |
 
@@ -85,28 +85,28 @@ LaTeXの表では，セルの中身はベースラインの上に置かれ，行
 
 ## 制限
 
-- `longtable`の横罫線と，`booktabs`の罫線には，罫線の太さの相殺は効かない（天地中央と横罫線とのアキは効く）．
+- `booktabs`の罫線には，罫線の太さの相殺は効かない（天地中央と横罫線とのアキは効く）．
 - `tabularray`は対象でない．
-- `lua-ul`の下線は，字と一緒には動かない．
 
 ## 説明書
 
-説明書には英語版（`-en`）と日本語版（`-ja`）がある．
+マニュアルには英語版（`doc/jacellmid-en.pdf`）と日本語版（`doc/jacellmid-ja.pdf`）がある．
+使い方，オプション，エンジンによる違い，他のパッケージとの併用，制限を述べる．
 
-- `doc/jacellmid-en.pdf`，`doc/jacellmid-ja.pdf`：マニュアル（使い方，オプション，エンジンによる違い，他のパッケージとの併用，制限）．
-- `doc/jacellmid-technical-en.pdf`，`doc/jacellmid-technical-ja.pdf`：技術編（仕組み，フックとコールバック，検証，既知の問題）．
-- `doc/jacellmid-typography-en.pdf`，`doc/jacellmid-typography-ja.pdf`：タイポグラフィ編（何を何に対して置き，何を動かさないか）．
-- `doc/jacellmid-theory-en.pdf`，`doc/jacellmid-theory-ja.pdf`：理論編（要請，定義，命題と証明，モデルと実装の照らし合わせ）．
-
-説明書の見本と数値は，組むたびに実際の表から計測して出している．
-`doc/jacellmid-doc.sty`と`doc/jacellmid-doc.lua`は，見本を組んで測るための部品である．
-説明書の本体では測れない値は，`doc/jacellmid-doc-booktabs.dat`（`jacellmid-doc-booktabs.tex`をLuaLaTeXで組むと書き出される）と`doc/jacellmid-doc-uptex.dat`（`jacellmid-doc-uptex.tex`をupLaTeXで組むと書き出される）にあり，説明書が読み込む．
-
-説明書を組むには，`doc/`でそれぞれをLuaLaTeXで2回組む．
-jlreq，LuaTeX-ja，TikZ，xcolor，colortbl，amsmath，fancyvrb，hologo，jslogo，hyperrefが要る．
-
-テストと，理論編の命題を確かめるLean 4のファイルは，リポジトリにある：
+次のものは，このアーカイブには入っていない．リポジトリにある：
 https://github.com/yuw/texmf-jacellmid
+
+- 技術編（仕組み，フックとコールバック，検証，既知の問題）．
+- タイポグラフィ編（何を何に対して置き，何を動かさないか）．
+- 理論編（要請，定義，命題と証明，モデルと実装の照らし合わせ）．
+- テストと，理論編の命題を確かめるLean 4のファイル．
+
+マニュアルの見本と数値は，組むたびに実際の表から計測して出している．
+`doc/jacellmid-doc.sty`と`doc/jacellmid-doc.lua`は，見本を組んで測るための部品である．
+マニュアルの本体では測れない値は，`doc/jacellmid-doc-booktabs.dat`（`jacellmid-doc-booktabs.tex`をLuaLaTeXで組むと書き出される）と`doc/jacellmid-doc-uptex.dat`（`jacellmid-doc-uptex.tex`をupLaTeXで組むと書き出される）にあり，マニュアルが読み込む．
+
+マニュアルを組むには，`doc/`で`jacellmid-en.tex`か`jacellmid-ja.tex`をLuaLaTeXで2回組む．
+jlreq，LuaTeX-ja，TikZ，xcolor，colortbl，amsmath，fancyvrb，hologo，jslogo，hyperrefが要る．
 
 ## インストール
 

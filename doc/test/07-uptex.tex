@@ -376,6 +376,41 @@ LuaTeX-ja版と違い，こちらは\textbf{枠のほう}を動かす．
 \makeatother
 
 % ------------------------------------------------------------------
+% longtableの横罫線
+%
+% longtableは環境の中で\hline を自分の\LT@hline に入れ替える．
+% 相殺すると，罫線を何本入れても総高さは罫線のない表と同じになる．
+% 相殺しないときは，jacellmidを無効にしたときと同じ総高さになる．
+% ------------------------------------------------------------------
+\makeatletter
+\ifdefined\JCMNOLT
+  \typeout{[CHECK] ---- longtableの罫線: SKIP ----}
+\else
+\typeout{[CHECK] ---- longtableの罫線 ----}
+\begingroup
+  \jacellmidsetup{rulecompensate}%
+  \jc@mark=\jc@hits
+  \setbox\z@\vbox{\begin{longtable}{|l|}和文\\ 和文\\ 和文\end{longtable}}%
+  \setbox\@ne\vbox{\begin{longtable}{|l|}\hline 和文\\\hline 和文\\\hline
+    和文\\\hline\end{longtable}}%
+  \setbox\tw@\vbox{\begin{longtable}{|l|}\hline 和文\\\hline\hline 和文\\\hline\hline
+    和文\\\hline\end{longtable}}%
+  \Assert{LTRULE1}{\ht\@ne+\dp\@ne}{\ht\z@+\dp\z@}%
+  \Assert{LTRULE2}{\ht\tw@+\dp\tw@}{\ht\z@+\dp\z@}%
+  \jacellmidsetup{rulecompensate=false}%
+  \setbox\@ne\vbox{\begin{longtable}{|l|}\hline 和文\\\hline 和文\\\hline
+    和文\\\hline\end{longtable}}%
+  \jacellmiddisable
+  \setbox\tw@\vbox{\begin{longtable}{|l|}\hline 和文\\\hline 和文\\\hline
+    和文\\\hline\end{longtable}}%
+  \Assert{LTRULE0}{\ht\@ne+\dp\@ne}{\ht\tw@+\dp\tw@}%
+  \Assert{LTRULE0-W}{\ht\@ne+\dp\@ne}{\ht\z@+\dp\z@+4\arrayrulewidth}%
+  \AssertNum{LTRULE-HITS}{\the\numexpr\jc@hits-\jc@mark\relax}{4}%
+\endgroup
+\fi
+\makeatother
+
+% ------------------------------------------------------------------
 % colortblの罫線の色
 %
 % jacellmidは\hline を置き換えるので，\arrayrulecolor と\doublerulesepcolor
@@ -406,7 +441,7 @@ LuaTeX-ja版と違い，こちらは\textbf{枠のほう}を動かす．
 % フックが走った総回数．有効な表の数と一致しなければならない．
 % 表を足したらここも直すこと．NGを数えるだけでは，フックがまるごと
 % 動かなくなった場合に「何も検査しないままPASS」になってしまう．
-\AssertNum{HITS}{\the\jc@hits}{\ifdefined\JCMNOLT 20\else 21\fi}
+\AssertNum{HITS}{\the\jc@hits}{\ifdefined\JCMNOLT 20\else 25\fi}
 \typeout{[CHECK] ======== NG = \the\jacellmidNG\space ========}
 \ifnum\jacellmidNG=0
   \typeout{[CHECK] RESULT: PASS}

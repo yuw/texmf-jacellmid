@@ -72,7 +72,7 @@
   \large Vertically centering Japanese text in table cells\\[.3\baselineskip]
   \normalsize Manual}
 \author{Yuwsuke Kieda}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -83,6 +83,7 @@
 It works with \hologo{LuaTeX}-ja and (u)\pTeX{}.
 This document describes how to use it.
 The mechanism is described in the technical notes (\texttt{jacellmid-technical-en.pdf}), the decisions on what is aligned and what is not moved in the typography notes (\texttt{jacellmid-typography-en.pdf}), and the procedure and the proofs of its properties in the theory notes (\texttt{jacellmid-theory-en.pdf}).
+These three documents are in \texttt{doc/latex/jacellmid/} of the repository (\url{https://github.com/yuw/texmf-jacellmid}); they are not included in the distribution on CTAN.
 
 The samples and values in this document are typeset with \pkg{jlreq} at 10\,pt on A4 paper; the line pitch (the distance between baselines) is \jcmddim{\baselineskip} and the em of the Japanese font is \jcmddim{\zw}.
 The values are measured each time this document is typeset.
@@ -99,7 +100,7 @@ Japanese characters are designed at the center of the body (virtual body; the sq
 When \pkg{jacellmid} is loaded, the center of the body of Japanese text is placed at the center of the row (Figure~\ref{fig:overview}).
 Nothing is added to the cells or to the column specifications.
 
-\begin{jcmfigure}{fig:overview}{Before and after loading (\cs{arraystretch} set to 2, magnified 2.6 times; the dashed line is the center of the row, the frame is the body of the first Japanese character in each cell, and the thick line is its center)}
+\begin{jcmfigure}{fig:overview}{Before and after loading (\cs{arraystretch} is 2; enlarged 2.6 times; the dashed line is the center of the row, the frame is the body of the first Japanese character in each cell, and the thick line is its center)}
 \jcmdtwo{Not loaded}{\jcmdzoom[2.6]{ov0}{\jacellmiddisable\renewcommand\arraystretch{2}}{\TabZoom}}
         {Loaded}{\jcmdzoom[2.6]{ov1}{\renewcommand\arraystretch{2}}{\TabZoom}}
 \end{jcmfigure}
@@ -193,11 +194,11 @@ At each evaluation the defaults are restored first and the given keys are then a
   \opt{tall} & \opt{true} & Reposition tall rows at the center of the finished row (Section~\ref{sec:opt-tall})\\
   \opt{baseline} & \opt{row} & In tall rows, align the baselines of the row (\opt{row}) or move each cell toward the center (\opt{cell}) (Section~\ref{sec:opt-baseline})\\
   \opt{percell} & \opt{false} & When the font size differs from cell to cell, obtain the center for that size (Section~\ref{sec:opt-percell})\\
-  \opt{env=}\verb|{...}| & \verb|tabular,| \verb|tabular*| & Environments in which the repositioning of rows works (Section~\ref{sec:opt-env})\\
+  \opt{env=}\verb|{...}| & \verb|tabular,| \verb|tabular*,| \verb|tabularx| & Environments in which the repositioning of rows works (Section~\ref{sec:opt-env})\\
   \opt{rulesep} & not set & Clearance between the body of Japanese text and the horizontal rules. Determines the height of the row. A dimension, \opt{halfleading} or \opt{linegap} (Section~\ref{sec:opt-rulesep})\\
   \opt{abovesep}, \opt{belowsep} & not set & Clearance above only, below only\\
   \opt{overhang} & 0\,pt & Amount by which the contents may extend beyond the body of Japanese text. Rows that stay within this range are not extended\\
-  \opt{inksep} & same as \opt{rulesep} & Minimum distance between the horizontal rules and contents that exceed the allowed overhang\\
+  \opt{inksep} & \opt{rulesep}${}-{}$\allowbreak\opt{overhang} & Minimum distance between the horizontal rules and contents that exceed the allowed overhang\\
   \opt{rulecompensate} & \opt{false} & Compensate for the thickness of horizontal rules. Becomes \opt{true} when a clearance is set (Section~\ref{sec:opt-rulecomp})\\
   \opt{reset} & & Restore the settings of the clearance and of the compensation for the rule thickness to the defaults\\\bottomrule
 \end{tabular}
@@ -266,7 +267,7 @@ With \opt{tall=false} this repositioning is not done.
 The Japanese text stays at the position of the center of a row determined by the strut alone.
 Under (u)\pTeX{} this processing is not available.
 
-\begin{jcmfigure}{fig:tall}{A tall row (magnified 2.2 times; the dashed line is the center of the row)}
+\begin{jcmfigure}{fig:tall}{A tall row (enlarged 2.2 times; the dashed line is the center of the row)}
 \jcmdthree{Not loaded}{\jcmdzoom[2.2]{tl0}{\jacellmiddisable}{\begin{tabular}{|c|c|}\hline 和文 & \rule{6mm}{10mm}\\\hline\end{tabular}}}
           {\opt{tall=false}}{\jcmdzoom[2.2]{tl1}{\jacellmidsetup{tall=false}}{\begin{tabular}{|c|c|}\hline 和文 & \rule{6mm}{10mm}\\\hline\end{tabular}}}
           {Default}{\jcmdzoom[2.2]{tl2}{}{\begin{tabular}{|c|c|}\hline 和文 & \rule{6mm}{10mm}\\\hline\end{tabular}}}
@@ -277,6 +278,7 @@ The height and depth of the row are \jcmdval{tl2}{r[1].ht} and \jcmdval{tl2}{r[1
 \jcmdexpect{tl2}{r[1].c[1].diff}{0pt}%
 
 What is moved is characters and boxes that contain characters.
+Rows of repeated rules or boxes (\texttt{leaders}), such as underlines, \cs{hrulefill} and \cs{dotfill}, are moved together with the characters.
 Rules (including the fills of \pkg{colortbl}) are not moved.
 When the result of the move would extend beyond the row, the move stops at the point where it does not.
 The very cell that determines the height of the row does not move.
@@ -292,6 +294,8 @@ The baselines of the row stay aligned.
   \item The amount is reduced to the range in which no cell that contains characters extends beyond the row.
   \item Cells that contain no characters (cells with only a \cs{rule} or a figure) are neither aligned nor included in the check for extending beyond the row.
   \item Japanese text inside superscripts and subscripts is not used to determine the amount.
+  \item Japanese text on the lines of paragraph cells (\texttt{p} columns and the like) and of a \cs{parbox} is also used to determine the amount.
+    When there is a paragraph, the midpoint between its top line and its bottom line is moved toward the center of the row.
 \end{itemize}
 With \opt{baseline=cell}, the Japanese text in each cell is moved toward the center of the row, cell by cell.
 The amount differs from cell to cell, so the baselines do not align.
@@ -385,15 +389,14 @@ In a row where cells of different font sizes stand side by side, when the group 
 \label{sec:opt-env}
 
 The processing that takes place once all the cells of a row are available (tall rows, \opt{percell}, clearance from horizontal rules) runs only inside the target environments.
-The default targets are \texttt{tabular} and \texttt{tabular*}.
+The default targets are \texttt{tabular}, \texttt{tabular*} and the \texttt{tabularx} environment of \pkg{tabularx}.
 To make it work in an \texttt{array} inside math or in \pkg{longtable} as well, list the environment names in \opt{env} or add them with \cs{jacellmidaddenv}.
 \begin{code}
-\usepackage[env={tabular,tabular*,array,longtable}]{jacellmid}
+\usepackage[env={tabular,tabular*,tabularx,array,longtable}]{jacellmid}
 \jacellmidaddenv{longtable}
 \end{code}
 Vertical centering in rows whose height is determined by the strut alone takes effect in every table that uses \pkg{array}, regardless of \opt{env}.
-The \texttt{tabularx} environment of \pkg{tabularx} is not a target by default.
-It is added with \verb|\jacellmidaddenv{tabularx}|.
+When environment names are listed in the package option \opt{env}, only the listed environments are targets.
 
 \subsection{\opt{rulesep}, \opt{overhang}, \opt{inksep}: clearance between cells and horizontal rules}
 \label{sec:opt-rulesep}
@@ -410,7 +413,7 @@ Three quantities determine the clearance between the contents of a cell and the 
     A row whose contents stay within this range keeps the fixed height.
     The default is 0\,pt.
   \item \opt{inksep}: the minimum distance between contents that exceed the fixed size and the top and bottom edges of the row.
-    When it is not set, it takes the same value as \opt{rulesep}.
+    When it is not set, it takes the value of \opt{rulesep} minus \opt{overhang} (never less than 0\,pt).
 \end{itemize}
 A row whose contents exceed the fixed size is extended to the size that leaves the minimum distance from the contents.
 For a cell without characters (a figure, for example), only the edge of the row on the side that is exceeded is extended.
@@ -508,7 +511,7 @@ When \opt{overhang} is set, the rows whose overhang stays within that amount are
 \begin{jcmfigure}{fig:overhang}{\opt{overhang} and \opt{inksep} (the settings are (a), (b) and (c) of Table~\ref{tab:overhang})}
 \jcmdthree{(a)}{\jcmdsample{oh1}{\jacellmidsetup{rulesep=halfleading}}{\TabOver}}
           {(b)}{\jcmdsample{oh2}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw}}{\TabOver}}
-          {(c)}{\jcmdsample{oh3}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw,inksep=1.5pt}}{\TabOver}}
+          {(c)}{\jcmdsample{oh3}{\jacellmidsetup{rulesep=halfleading,overhang=.2\zw,inksep=.5pt}}{\TabOver}}
 \end{jcmfigure}
 \jcmdmeasure{oh0}{}{\TabOver}%
 
@@ -524,16 +527,18 @@ When \opt{overhang} is set, the rows whose overhang stays within that amount are
 \end{jcmcenter}
 \jcmdexpect{oh2}{r[1].tot}{\baselineskip}\jcmdexpect{oh2}{r[2].tot}{\baselineskip}%
 \jcmdexpect{oh2}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[2].tot}{\baselineskip}%
-\jcmdexpect{oh3}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[4].tot}{\dimexpr\dp\strutbox+17.5pt\relax}%
-\jcmdexpect[400]{oh2}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
-The settings are \verb|rulesep=halfleading| for (a), the same with \verb|overhang=.2\zw| added for (b), and that with \verb|inksep=1.5pt| further added for (c).
+\jcmdexpect{oh3}{r[3].tot}{\baselineskip}\jcmdexpect{oh3}{r[4].tot}{\dimexpr\dp\strutbox+16.5pt\relax}%
+\jcmdexpect[400]{oh1}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2\relax}%
+\jcmdexpect[400]{oh2}{r[4].tot}{\dimexpr\dp\strutbox+16pt+(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2-.2\zw\relax}%
+The settings are \verb|rulesep=halfleading| for (a), the same with \verb|overhang=.2\zw| added for (b), and that with \verb|inksep=.5pt| further added for (c).
 In (a), the 欧文 row and the 添え字 row become larger by the amount that extends below.
 In (b), these two rows have the same height as the 和文 row.
 The 図 row is extended only upward, to the point at the minimum distance from the top of the figure, because the figure (16\,pt high) exceeds the fixed size.
-The minimum distance is \jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}, the same as \opt{rulesep}, in (a) and (b), and 1.5\,pt in (c).
+The minimum distance is \jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2}, the same as \opt{rulesep}, in (a); \jcmddim{(\ht\strutbox+\dp\strutbox-\jacellmidbody)/2-.2\zw}, the value of \opt{rulesep} minus \opt{overhang}, in (b); and 0.5\,pt in (c).
 
-When only \opt{overhang} is set, the height of the row increases at once by the amount of \opt{overhang} at the point where the contents exceed the fixed size (contents that reach the edge of the fixed size are at ``\opt{rulesep}$-$\opt{overhang}'' from the edge of the row, and once they exceed it, the same distance as \opt{rulesep} is kept).
-To make the height of the row change continuously with the size of the contents, set \opt{inksep} to ``\opt{rulesep}$-$\opt{overhang}'' or less.
+When \opt{inksep} is not set, contents that reach the edge of the fixed size are exactly at the minimum distance from the edge of the row.
+When the contents become larger than that, the row is extended by the amount by which they exceed it.
+When \opt{inksep} is larger than ``\opt{rulesep}$-$\opt{overhang}'', the height of the row increases at once by the difference at the point where the contents exceed the fixed size.
 
 \subsubsection*{Paragraph cells}
 
@@ -671,7 +676,8 @@ The rules at the top and bottom edges extend outside the box by half their thick
 \jcmdexpect{rce1}{total}{3\baselineskip}%
 
 \cs{cline} is not changed, because \hologo{LaTeX} already draws it without separating the rows.
-The compensation has no effect on the horizontal rules of \pkg{longtable} (Section~\ref{sec:longtable}) or on \cs{toprule} and the other rules of \pkg{booktabs} (Section~\ref{sec:booktabs}).
+It also takes effect on the horizontal rules of \pkg{longtable} (Section~\ref{sec:longtable}).
+It has no effect on \cs{toprule} and the other rules of \pkg{booktabs} (Section~\ref{sec:booktabs}).
 
 \subsection{\opt{reset}: restoring the clearance settings}
 
@@ -832,8 +838,9 @@ For the following, the tests confirm that enabling \pkg{jacellmid} does not chan
 
 The same shift applies to paragraph cells.
 The baseline of a cell in a \texttt{c} column or the like and the baseline of the first line of a cell in a \texttt{p} column stay aligned.
-When the contents are repositioned in a tall row, Japanese text inside paragraph cells (including the \texttt{X} column of \pkg{tabularx}) is not used to determine the shift.
-A row that has Japanese text only in paragraph cells is not repositioned.
+When the contents are repositioned in a tall row, Japanese text on the lines of paragraph cells (including the \texttt{X} column of \pkg{tabularx}) is also used to determine the shift.
+In a row that has Japanese text only in paragraph cells, the midpoint between the top line and the bottom line of the paragraph is moved toward the center of the row.
+When the paragraph determines the height of the row, the shift is 0.
 
 \subsection{\pkg{colortbl}}
 \label{sec:colortbl}
@@ -943,7 +950,9 @@ The samples in the figures are typeset with the settings written for each of the
 \label{sec:longtable}
 
 Vertical centering in rows whose height is determined by the strut alone also works in \pkg{longtable}.
-The compensation for the thickness of horizontal rules has no effect on the horizontal rules of \pkg{longtable} (inside the environment, \pkg{longtable} replaces \cs{hline} with its own definition).
+The compensation for the thickness of horizontal rules (\opt{rulecompensate}) also takes effect on the horizontal rules of \pkg{longtable}.
+Consecutive \cs{hline}s are placed \cs{doublerulesep} apart, and the center of the group is placed on the boundary between the rows.
+In this case, the space between the rules is not filled with the color of \cs{doublerulesepcolor} (\pkg{colortbl}).
 To make tall rows, \opt{percell} and the clearance from horizontal rules work in \pkg{longtable}, write \verb|\jacellmidaddenv{longtable}| (Section~\ref{sec:opt-env}).
 \pkg{longtable} is a target when \pkg{array} is also loaded (\pkg{jacellmid} loads \pkg{array}).
 
@@ -951,6 +960,8 @@ To make tall rows, \opt{percell} and the clearance from horizontal rules work in
 
 A \texttt{tabular}, \verb|\parbox[c]|, \verb|minipage[c]| or inline math placed in a cell moves, under \hologo{LuaTeX}-ja, by the same amount as the characters of the cell (these are placed relative to the math axis, and \hologo{LuaTeX}-ja moves the math axis as well when it shifts the baseline).
 An inner table obtains the shift of its contents as a table of its own.
+The settings (clearance, \opt{baseline} and so on) are evaluated for each table, and the rows of the outer table that follow an inner table are processed with the settings of the outer table.
+The rows of an inner table that is disabled (\cs{jacellmiddisable}) are not repositioned.
 
 \subsection{Tagged PDF}
 
@@ -962,9 +973,11 @@ This applies to \hologo{LaTeX} 2025-11-01 or later, where \verb|tagging=on| is a
 \subsection{\pkg{lua-ul}}
 
 The result of \pkg{jacellmid} does not change in a document that loads \pkg{lua-ul}.
-However, the underlines of \pkg{lua-ul} (\cs{underLine} and others) do not move when \pkg{jacellmid} moves the characters.
-In a row whose height is determined by the strut alone, the positions of the characters and of the underline differ by the amount by which the contents are lowered (\cs{jacellmiddelta}).
-In a tall row, they differ by the amount by which the characters are repositioned.
+The underlines, strike-throughs and highlights of \pkg{lua-ul} (\cs{underLine}, \cs{strikeThrough}, \cs{highLight}) move by the same amount as the characters.
+The same holds for \cs{hrulefill}.
+What is moved is a row of repeated rules whose height and depth are both specified, when the neighboring character in the same list has been moved.
+They are not moved where the repositioning of rows does not work (environments that are not targets, and tables with \opt{tall=false} alone).
+An \cs{hrulefill} placed alone in a box without characters (\verb|\makebox[5em]{\hrulefill}| for example) does not move in a row whose height is determined by the strut alone.
 
 \section{Limitations}
 
@@ -975,13 +988,11 @@ In a tall row, they differ by the amount by which the characters are repositione
   \item \kyocho{(u)\pTeX{}}. Tall rows, \opt{baseline}, \opt{percell}, switching per column or per cell, clearance per row, \opt{overhang} and \opt{inksep} are not available (Section~\ref{sec:engine}).
   \item \kyocho{Cells whose characters are taller than the strut}. When the characters become taller than the strut, with \cs{Large} in a cell for example, the height of the row may change by the amount by which the characters are moved.
     In this case, the height of the table is not the same with and without \pkg{jacellmid}.
-  \item \kyocho{Only \opt{overhang} set}. At the point where the contents exceed the fixed size, the height of the row increases at once by the amount of \opt{overhang} (Section~\ref{sec:opt-rulesep}).
   \item \kyocho{Upper and lower limits of sums and the like}. Math is measured by the outer dimensions of the box.
     The clearance measured at the ink bounds is larger by the space outside the upper and lower limits.
   \item \kyocho{Fills in nested tables}. The fills of \pkg{colortbl} in a table placed inside a cell are not counted in the extent of the contents.
-  \item \kyocho{Rules of \pkg{longtable} and \pkg{booktabs}}. The compensation for the thickness has no effect (Section~\ref{sec:longtable}, Section~\ref{sec:booktabs}).
-  \item \kyocho{Underlines of \pkg{lua-ul}}. They do not move together with the characters.
-  \item \kyocho{Targets of the repositioning of rows}. By default, only \texttt{tabular} and \texttt{tabular*}.
+  \item \kyocho{Rules of \pkg{booktabs}}. The compensation for the thickness has no effect (Section~\ref{sec:booktabs}).
+  \item \kyocho{Targets of the repositioning of rows}. By default, only \texttt{tabular}, \texttt{tabular*} and \texttt{tabularx}.
     An \texttt{array} inside math and \pkg{longtable} are added with \opt{env}.
 \end{itemize}
 
@@ -990,6 +1001,8 @@ In a tall row, they differ by the amount by which the characters are repositione
 
 The documentation exists in an English version (file names ending in \texttt{-en}) and a Japanese version (\texttt{-ja}).
 Table~\ref{tab:files} lists the names of the English version.
+The technical notes, the typography notes, the theory notes, the tests and the Lean files are not included in the distribution on CTAN.
+They are in the repository (\url{https://github.com/yuw/texmf-jacellmid}).
 
 \begin{jcmcenter}{tab:files}{Files of the distribution}
 \begin{tabular}{l>{\raggedright\arraybackslash}p{.52\linewidth}}
@@ -1004,23 +1017,24 @@ Table~\ref{tab:files} lists the names of the English version.
   \quad\texttt{jacellmid.lua} & The repositioning of rows (\hologo{LuaTeX})\\
   \multicolumn{2}{l}{\texttt{doc/latex/jacellmid/}}\\
   \quad\texttt{jacellmid-en.pdf} & The manual (this document)\\
+  \quad\texttt{jacellmid-doc.sty}, \texttt{.lua} & Common parts of the documentation (samples and measurements)\\
+  \quad\texttt{jacellmid-doc-*.tex}, \texttt{.dat} & Documents that produce the measurements shown in the documentation, and their results\\
+  \quad\texttt{README.md}, \texttt{README-ja.md} & Overview (English, Japanese)\\
+  \quad\texttt{LICENSE} & License\\
+  \multicolumn{2}{l}{In the repository only}\\
   \quad\texttt{jacellmid-technical-en.pdf} & The technical notes\\
   \quad\texttt{jacellmid-typography-en.pdf} & The typography notes\\
   \quad\texttt{jacellmid-theory-en.pdf} & The theory notes\\
-  \quad\texttt{jacellmid-doc.sty}, \texttt{.lua} & Common parts of the documentation (samples and measurements)\\
-  \quad\texttt{jacellmid-doc-*.tex}, \texttt{.dat} & Documents that produce the measurements shown in the documentation, and their results\\
-  \multicolumn{2}{l}{Others}\\
   \quad\texttt{doc/run.sh} & Script that runs the tests and typesets the documentation\\
   \quad\texttt{doc/test/} & Test documents\\
-  \quad\texttt{lean/} & Verification with Lean of the propositions of the theory notes\\
-  \quad\texttt{README.md}, \texttt{README-ja.md} & Overview (English, Japanese)\\
-  \quad\texttt{LICENSE} & License\\\bottomrule
+  \quad\texttt{lean/} & Verification with Lean of the propositions of the theory notes\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
 
 \section{Tests}
 \label{sec:test}
 
+The tests are in the repository (Section~\ref{sec:files}).
 \texttt{doc/run.sh} runs the tests and typesets the documentation.
 Run it after changing to \texttt{doc/}.
 

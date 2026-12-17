@@ -807,6 +807,102 @@ function probe.expect_dblrule(boxnum, nrule, pitch, key)
   end
 end
 
+--- longtableの横罫線．
+---
+--- longtableは横罫線を「罫線だけの行」として組み，1本につき同じ位置に2回置く
+--- （あいだで改ページしたとき，両方のページに罫線を出すため）．
+--- 字のある行のベースラインの間隔（gap）と，字のある行に挟まれた罫線群の
+--- 本数（nrule．重なった罫線は1本に数える），罫線どうしの間隔（pitch），
+--- 群の中心が行の境にあるかを見る．nruleがnilのときは，間隔だけを見る．
+function probe.expect_ltrule(boxnum, gap, nrule, pitch, key)
+  local HLIST, VLIST, RULE = node.id("hlist"), node.id("vlist"), node.id("rule")
+  local GLUE, KERN, GLYPH = node.id("glue"), node.id("kern"), node.id("glyph")
+  local function has_glyph(h)
+    for n in node.traverse(h) do
+      if n.id == GLYPH then return true end
+      if (n.id == HLIST or n.id == VLIST) and n.head and has_glyph(n.head) then
+        return true
+      end
+    end
+    return false
+  end
+  -- 上から積んで，字のある行と罫線の行を並べる
+  local cur, seq = 0, {}
+  local function walk(head)
+    for n in node.traverse(head) do
+      if n.id == HLIST then
+        if n.head and has_glyph(n.head) then
+          seq[#seq+1] = {row = true, top = cur, base = cur + n.height}
+        elseif n.height + n.depth > 0 then
+          local last = seq[#seq]
+          if last and last.rule and last.top == cur then
+            -- 同じ位置に重ねた2回目
+          else
+            seq[#seq+1] = {rule = true, top = cur, bot = cur + n.height + n.depth}
+          end
+        end
+        cur = cur + n.height + n.depth
+      elseif n.id == VLIST then walk(n.head)
+      elseif n.id == RULE then cur = cur + n.height + n.depth
+      elseif n.id == GLUE then cur = cur + (n.width or 0)
+      elseif n.id == KERN then cur = cur + (n.kern or 0)
+      end
+    end
+  end
+  walk(tex.box[boxnum].head)
+
+  local bad, prev, ngap, found = {}, nil, 0, 0
+  for _, e in ipairs(seq) do
+    if e.row then
+      if prev then
+        ngap = ngap + 1
+        if math.abs(e.base - prev - gap) > 655 then
+          bad[#bad+1] = "行送り" .. pt(e.base - prev)
+        end
+      end
+      prev = e.base
+    end
+  end
+  if nrule then
+    local i = 1
+    while i <= #seq do
+      if seq[i].rule then
+        local j = i
+        while j < #seq and seq[j+1].rule do j = j + 1 end
+        local before, after = seq[i-1], seq[j+1]
+        if before and before.row and after and after.row then
+          found = found + 1
+          if j - i + 1 ~= nrule then bad[#bad+1] = (j - i + 1) .. "本" end
+          for k = i, j - 1 do
+            local d = seq[k+1].top - seq[k].bot
+            if math.abs(d - pitch) > 655 then bad[#bad+1] = "間隔" .. pt(d) end
+          end
+          local center = (seq[i].top + seq[j].bot) / 2
+          if math.abs(center - after.top) > 655 then
+            bad[#bad+1] = "中心が" .. pt(center - after.top) .. "ずれ"
+          end
+        end
+        i = j + 1
+      else
+        i = i + 1
+      end
+    end
+  end
+  if ngap == 0 or (nrule and found == 0) then
+    texio.write_nl("[CHECK] LTRULE " .. key .. ":測れる行か罫線がない   <-- NG")
+    probe.ng = (probe.ng or 0) + 1
+  elseif #bad == 0 then
+    texio.write_nl("[CHECK] LTRULE " .. key .. ":行送り" .. pt(gap)
+      .. "（" .. ngap .. "か所）"
+      .. (nrule and ("・" .. nrule .. "本・間隔" .. pt(pitch) .. "・境に対称（"
+                     .. found .. "群）") or ""))
+  else
+    probe.ng = (probe.ng or 0) + 1
+    texio.write_nl("[CHECK] LTRULE " .. key .. ":" .. table.concat(bad, " ")
+      .. "   <-- NG")
+  end
+end
+
 --- 表の横罫線（縦リスト直下のrule）の色を，上から順に並べて比べる．
 ---
 --- colortblの\arrayrulecolor と\doublerulesepcolor が\hline に効いているかを見る．
@@ -1077,6 +1173,187 @@ function probe.expect_yoffset(boxnum, row, expected, key)
 end
 
 --- 総合判定．run.shがこの行を見てexit codeを決める．
+--- 罫や箱を並べるグルー（leaders）が，となりの字と同じだけ動いているかを見る．
+--- \hrulefill，下線（lua-ul）は罫のleaders，\dotfill は箱のleadersである．
+---
+---   罫 … 高さと深さの両方が決まっているものだけを数える．動かす前の高さと深さ
+---        （natht，natdp．省くと\hrulefill の0.4ptと0pt）から，となりの字のyoffsetだけ
+---        動いていること．どちらかが成り行きの罫（colortblの塗り）は数えない．
+---        成り行きの罫を誤って動かすと，成り行きでなくなって数に入り，ここで落ちる
+---   箱 … 中の最初の字のyoffsetが，となりの字のyoffsetと同じであること
+---
+--- となりの字は，同じリストの中で後ろ，前の順に探す（ずらしていない箱の中も見る）．
+--- quietが真なら[CHECK]行を出さない（失敗は数える）．環境によって組むかどうかが
+--- 変わるケースに使う．
+function probe.expect_leaders(boxnum, nrule, nbox, key, natht, natdp, quiet)
+  natht, natdp = natht or 26214, natdp or 0
+  local GLYPH, HLIST, VLIST, GLUE, RULE, DISC = node.id("glyph"), node.id("hlist"),
+    node.id("vlist"), node.id("glue"), node.id("rule"), node.id("disc")
+  local RUNNING = -1073741824
+  local function first_glyph(n)
+    if n.id == GLYPH then return n end
+    if n.id == HLIST and (n.shift or 0) == 0 then
+      local c = n.head
+      while c do
+        local g = first_glyph(c)
+        if g then return g end
+        c = c.next
+      end
+    elseif n.id == DISC and n.replace then
+      return first_glyph(n.replace)
+    end
+  end
+  local function neighbor(g)
+    local n = g.next
+    while n do
+      local x = first_glyph(n)
+      if x then return x end
+      n = n.next
+    end
+    n = g.prev
+    while n do
+      local x = first_glyph(n)
+      if x then return x end
+      n = n.prev
+    end
+  end
+  local rules, boxes, bad, worst = 0, 0, 0, 0
+  local function walk(head)
+    local n = head
+    while n do
+      if n.id == GLUE and n.leader then
+        local l = n.leader
+        local g = neighbor(n)
+        local y = g and g.yoffset or 0
+        if l.id == RULE and l.height ~= RUNNING and l.depth ~= RUNNING then
+          rules = rules + 1
+          local e = math.max(math.abs(l.height - natht - y), math.abs(natdp - l.depth - y))
+          if e > worst then worst = e end
+          if e > 3 then bad = bad + 1 end
+        elseif l.id == HLIST then
+          local lg = first_glyph(l)
+          if lg then
+            boxes = boxes + 1
+            local e = math.abs(lg.yoffset - y)
+            if e > worst then worst = e end
+            if e > 3 then bad = bad + 1 end
+          end
+        end
+      elseif n.id == HLIST or n.id == VLIST then
+        walk(n.head)
+      end
+      n = n.next
+    end
+  end
+  walk(tex.box[boxnum].head)
+  local ok = (bad == 0 and rules == nrule and boxes == nbox)
+  if not ok then probe.ng = (probe.ng or 0) + 1 end
+  if ok and quiet then return end
+  texio.write_nl((quiet and "[INFO] LEADERS " or "[CHECK] LEADERS ") .. key
+    .. ":罫" .. rules .. "（期待" .. nrule .. "），箱" .. boxes .. "（期待" .. nbox
+    .. "），字とのずれ最大" .. pt(worst) .. (ok and "" or "   <-- NG"))
+end
+
+--- 箱の中の最初の罫のleadersの，高さと深さ（sp）．表の外で組んだ下線の寸法を取るのに使う．
+function probe.leader_rule(boxnum)
+  local function walk(head)
+    local n = head
+    while n do
+      if n.id == node.id("glue") and n.leader and n.leader.id == node.id("rule") then
+        return n.leader.height, n.leader.depth
+      elseif n.id == node.id("hlist") or n.id == node.id("vlist") then
+        local h, d = walk(n.head)
+        if h then return h, d end
+      end
+      n = n.next
+    end
+  end
+  return walk(tex.box[boxnum].head)
+end
+
+--- 箱の中のすべての字のyoffsetが，期待した値であるかを見る．
+function probe.expect_all_yoffset(boxnum, expected, key)
+  local cnt, bad = 0, 0
+  local function walk(head)
+    local n = head
+    while n do
+      if n.id == node.id("glyph") then
+        cnt = cnt + 1
+        if math.abs(n.yoffset - expected) > 3 then bad = bad + 1 end
+      elseif n.id == node.id("hlist") or n.id == node.id("vlist") then
+        walk(n.head)
+      end
+      n = n.next
+    end
+  end
+  walk(tex.box[boxnum].head)
+  if cnt > 0 and bad == 0 then
+    texio.write_nl("[CHECK] YOFFALL " .. key .. ":" .. cnt .. "字とも" .. pt(expected))
+  else
+    probe.ng = (probe.ng or 0) + 1
+    texio.write_nl("[CHECK] YOFFALL " .. key .. ":" .. cnt .. "字のうち" .. bad
+      .. "字が" .. pt(expected) .. "でない   <-- NG")
+  end
+end
+
+--- 2つの箱の表の，指定した行の高さと深さが同じかを見る．
+function probe.same_rowhd(boxa, rowa, boxb, rowb, key)
+  local function pick(boxnum, row)
+    local n, cnt = find_rowlist(tex.box[boxnum].head), 0
+    while n do
+      if n.id == node.id("hlist") then
+        cnt = cnt + 1
+        if cnt == row then return n end
+      end
+      n = n.next
+    end
+  end
+  local a, b = pick(boxa, rowa), pick(boxb, rowb)
+  if a and b and math.abs(a.height - b.height) <= 3 and math.abs(a.depth - b.depth) <= 3 then
+    texio.write_nl("[CHECK] ROWSAME " .. key .. ":高さ" .. pt(a.height) .. " 深さ" .. pt(a.depth))
+  else
+    probe.ng = (probe.ng or 0) + 1
+    texio.write_nl("[CHECK] ROWSAME " .. key .. ":"
+      .. (a and (pt(a.height) .. "/" .. pt(a.depth)) or "行がない") .. " と "
+      .. (b and (pt(b.height) .. "/" .. pt(b.depth)) or "行がない") .. "   <-- NG")
+  end
+end
+
+--- 指定した行のセルの直下にある最初の縦の箱（段落のセルの中身）が，
+--- 上へどれだけ動いているか（箱のshiftの符号を変えたもの）を見る．
+function probe.expect_parup(boxnum, row, expected, key)
+  local n, cnt, hit = find_rowlist(tex.box[boxnum].head), 0, nil
+  while n do
+    if n.id == node.id("hlist") then
+      cnt = cnt + 1
+      if cnt == row then hit = n end
+    end
+    n = n.next
+  end
+  local v
+  local c = hit and hit.head
+  while c and not v do
+    if c.id == node.id("hlist") then
+      local m = c.head
+      while m and not v do
+        if m.id == node.id("vlist") then v = m end
+        m = m.next
+      end
+    end
+    c = c.next
+  end
+  if not v then
+    texio.write_nl("[CHECK] PARUP " .. key .. ":縦の箱がない   <-- NG")
+    probe.ng = (probe.ng or 0) + 1
+  elseif math.abs(-v.shift - expected) <= 3 then
+    texio.write_nl("[CHECK] PARUP " .. key .. ":" .. pt(expected))
+  else
+    probe.ng = (probe.ng or 0) + 1
+    texio.write_nl("[CHECK] PARUP " .. key .. ":期待 " .. pt(expected)
+      .. " だが " .. pt(-v.shift) .. "   <-- NG")
+  end
+end
+
 function probe.finish()
   local ng = probe.ng or 0
   if ng == 0 then

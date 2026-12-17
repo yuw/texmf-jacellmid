@@ -2,7 +2,7 @@
 
 A LaTeX package that centers Japanese text vertically in table cells (LuaTeX-ja, (u)pTeX).
 
-Version 20261215.0, 2026-12-15.
+Version 20261217.0, 2026-12-17.
 Author: Yuwsuke Kieda
 
 A Japanese README is in `README-ja.md`.
@@ -54,12 +54,12 @@ Every key can be used both in `\usepackage[...]{jacellmid}` and in `\jacellmidse
 | `tall=true`/`false` | `true` | Reposition tall rows at the center of the finished row | — |
 | `baseline=row`/`cell` | `row` | When repositioning, `row` moves all cells that contain characters by the same amount and keeps the baselines of the row aligned; `cell` moves the Japanese text of each cell toward the center of the row | — |
 | `percell` | off | When the font size differs from cell to cell, derive the center from that size | — |
-| `env={...}` | `{tabular,tabular*}` | The environments in which rows are repositioned. `array` in math, `longtable` and `tabularx` are added here or with `\jacellmidaddenv` | — |
+| `env={...}` | `{tabular,tabular*,tabularx}` | The environments in which rows are repositioned. `array` in math and `longtable` are added here or with `\jacellmidaddenv` | — |
 | `rulesep=`value | none | Clearance between the body of Japanese characters and the horizontal rules (above and below). The value is a dimension, a relative value such as `+2pt`, `halfleading` (half the line gap) or `linegap` (the line gap) | yes (*) |
 | `abovesep=`dimension | none | Specify only the clearance above | yes |
 | `belowsep=`dimension | none | Specify only the clearance below | yes |
 | `overhang=`dimension | `0pt` | The amount by which contents may extend beyond the body of Japanese characters. Rows whose contents stay within it are not extended | — |
-| `inksep=`dimension | same as `rulesep` | Minimum distance between contents that exceed the allowed overhang and the horizontal rules | — |
+| `inksep=`dimension | `rulesep` − `overhang` | Minimum distance between contents that exceed the allowed overhang and the horizontal rules | — |
 | `rulecompensate=true`/`false` | automatic | Compensate for the thickness of `\hline`. Enabled when a clearance is specified | yes |
 | `reset` | — | Return the clearance and the rule compensation to no setting (other keys are not changed) | yes |
 
@@ -84,28 +84,28 @@ With (u)pTeX there is no repositioning of tall rows, no `percell`, and no switch
 
 ## Limitations
 
-- The compensation for the rule thickness does not apply to the horizontal rules of `longtable` or to the rules of `booktabs` (the vertical centering and the clearance from horizontal rules do apply).
+- The compensation for the rule thickness does not apply to the rules of `booktabs` (the vertical centering and the clearance from horizontal rules do apply).
 - `tabularray` is not supported.
-- Underlines made by `lua-ul` do not move together with the characters.
 
 ## Documentation
 
-The documentation is in English (`-en`) and in Japanese (`-ja`).
+The manual is in English (`doc/jacellmid-en.pdf`) and in Japanese (`doc/jacellmid-ja.pdf`).
+It covers usage, options, differences between engines, use together with other packages, and limitations.
 
-- `doc/jacellmid-en.pdf`, `doc/jacellmid-ja.pdf`: the manual (usage, options, differences between engines, use together with other packages, limitations).
-- `doc/jacellmid-technical-en.pdf`, `doc/jacellmid-technical-ja.pdf`: the technical notes (how the package works, hooks and callbacks, verification, known issues).
-- `doc/jacellmid-typography-en.pdf`, `doc/jacellmid-typography-ja.pdf`: the typography notes (what is placed relative to what, and what is not moved).
-- `doc/jacellmid-theory-en.pdf`, `doc/jacellmid-theory-ja.pdf`: the theory notes (requirements, definitions, propositions and proofs, comparison of the model with the implementation).
-
-The samples and the numbers in the documents are measured from the actual tables each time the documents are typeset.
-`doc/jacellmid-doc.sty` and `doc/jacellmid-doc.lua` are the helpers that typeset and measure them.
-The values that cannot be measured in the documents themselves are written to `doc/jacellmid-doc-booktabs.dat` (by `jacellmid-doc-booktabs.tex`, with LuaLaTeX) and `doc/jacellmid-doc-uptex.dat` (by `jacellmid-doc-uptex.tex`, with upLaTeX), and are read by the documents.
-
-To typeset the documents, run LuaLaTeX twice on each of them in `doc/`.
-They need jlreq, LuaTeX-ja, TikZ, xcolor, colortbl, amsmath, fancyvrb, hologo, jslogo and hyperref.
-
-The tests and the Lean 4 files that check the propositions of the theory notes are in the repository:
+The following are not in this archive; they are in the repository:
 https://github.com/yuw/texmf-jacellmid
+
+- The technical notes (how the package works, hooks and callbacks, verification, known issues).
+- The typography notes (what is placed relative to what, and what is not moved).
+- The theory notes (requirements, definitions, propositions and proofs, comparison of the model with the implementation).
+- The tests, and the Lean 4 files that check the propositions of the theory notes.
+
+The samples and the numbers in the manual are measured from the actual tables each time the manual is typeset.
+`doc/jacellmid-doc.sty` and `doc/jacellmid-doc.lua` are the helpers that typeset and measure them.
+The values that cannot be measured in the manual itself are written to `doc/jacellmid-doc-booktabs.dat` (by `jacellmid-doc-booktabs.tex`, with LuaLaTeX) and `doc/jacellmid-doc-uptex.dat` (by `jacellmid-doc-uptex.tex`, with upLaTeX), and are read by the manual.
+
+To typeset the manual, run LuaLaTeX twice on `jacellmid-en.tex` or `jacellmid-ja.tex` in `doc/`.
+It needs jlreq, LuaTeX-ja, TikZ, xcolor, colortbl, amsmath, fancyvrb, hologo, jslogo and hyperref.
 
 ## Installation
 

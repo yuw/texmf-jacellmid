@@ -9,8 +9,10 @@
 #   build/ctan/jacellmid.tds.zip（同じファイルをTDSの形に並べたもの．空のTEXMFに入れて組む確認用で，
 #     CTANには出さない）
 # READMEは，このリポジトリのREADME.md，README-ja.mdではなく，CTAN用のctan/README.md，ctan/README-ja.mdを入れる．
-# 試験（doc/test/），試験と説明書を組むスクリプト（doc/run.sh），Leanのファイル（lean/）は入れない．
-# 説明書のPDFは，並べたソースとsty，def，luaだけで組み直して入れ，リポジトリに登録してあるPDFと
+# 説明書は，マニュアル（jacellmid-en，jacellmid-ja）と，それを組むための部品だけを入れる．
+# 技術編，タイポグラフィ編，理論編（.texと.pdf），試験（doc/test/），試験と説明書を組むスクリプト（doc/run.sh），
+# Leanのファイル（lean/）は入れない．これらはリポジトリにあり，CTAN用のREADMEとマニュアルがリポジトリを案内する．
+# マニュアルのPDFは，並べたソースとsty，def，luaだけで組み直して入れ，リポジトリに登録してあるPDFと
 # ページ数が同じことを確かめる．
 # 使い方：sh tools/ctan/mkctan.sh
 #   版番号や日付が食い違う，などの問題があれば止まる．
@@ -31,8 +33,10 @@ stage="$out/stage"
 texdir=tex/latex/$name
 luadir=tex/lualatex/$name
 docdir=doc/latex/$name
-docs="$name-en $name-technical-en $name-typography-en $name-theory-en
-  $name-ja $name-technical-ja $name-typography-ja $name-theory-ja"
+# アーカイブに入れる説明書（マニュアル）と，入れない説明書（版の検査だけをする）
+docs="$name-en $name-ja"
+repodocs="$name-technical-en $name-typography-en $name-theory-en
+  $name-technical-ja $name-typography-ja $name-theory-ja"
 
 fail() { echo "mkctan: $*" >&2; exit 1; }
 
@@ -58,18 +62,20 @@ grep -q "^jacellmid.version = \"v$ver\"$" $luadir/$name.lua || fail "$name.lua: 
 grep -q "^\\\\ProvidesPackage{$name-doc}\\[$date v$ver " $docdir/$name-doc.sty || fail "$name-doc.sty: version/date is not '$date v$ver'"
 grep -q "^Version $ver, $isodate\.$" ctan/README.md || fail "ctan/README.md: version/date is not 'Version $ver, $isodate.'"
 grep -q "^版$ver，$jdate．$" ctan/README-ja.md || fail "ctan/README-ja.md: version/date is not '版$ver，$jdate．'"
-for d in $docs; do
+for d in $docs $repodocs; do
   grep -q "^\\\\date{v$ver}$" $docdir/$d.tex || fail "$d.tex: \\date is not 'v$ver'"
 done
 echo "version $ver, $isodate"
 
 # 2. 配る対象のファイル（gitに登録したもの）
-#    このリポジトリのREADME（最上位と説明書のフォルダーの複製），tools/，試験，スクリプト，lean/は除く
+#    このリポジトリのREADME（最上位と説明書のフォルダーの複製），tools/，試験，スクリプト，lean/，
+#    マニュアルでない説明書（技術編，タイポグラフィ編，理論編）は除く
 pick() {
   while read -r f; do [ -f "$f" ] && echo "$f"; done \
   | grep -v -e '^\.' -e '/\.' -e '^build/' -e '^tools/' -e '^doc/test/' -e '^doc/run\.sh$' -e '^lean/' \
            -e '^README\.md$' -e '^README-ja\.md$' \
-           -e "^$docdir/README\.md$" -e "^$docdir/README-ja\.md$" || true
+           -e "^$docdir/README\.md$" -e "^$docdir/README-ja\.md$" \
+           -e "^$docdir/$name-technical-" -e "^$docdir/$name-typography-" -e "^$docdir/$name-theory-" || true
 }
 untracked=$(git ls-files --others --exclude-standard | pick)
 if [ -n "$MKCTAN_UNTRACKED" ]; then
@@ -100,7 +106,7 @@ for f in $files; do
   esac
 done
 
-# 4. 説明書のPDFを，並べたソースとsty，def，luaだけで組む
+# 4. マニュアルのPDFを，並べたソースとsty，def，luaだけで組む
 #    （TEXINPUTSとLUAINPUTSで，並べたものを先に見せる）．
 #    文に書いた値と測った値が食い違えば，ここで止まる．
 #    説明書に載せる値のうち，補助の文書が測るもの（.dat）は，登録してあるものをそのまま使う．
@@ -147,7 +153,10 @@ bad=$(find $name tds | grep -v -E '^[A-Za-z0-9/._+-]+$' || true)
 crlf=$(find $name -type f \( -name '*.tex' -o -name '*.sty' -o -name '*.def' -o -name '*.lua' -o -name '*.md' -o -name '*.dat' \) -exec grep -l "$(printf '\r')" {} + || true)
 [ -z "$crlf" ] || fail "CRLF line endings: $crlf"
 for d in $docs; do
-  [ -f "$name/doc/$d.pdf" ] || fail "missing doc/$d.pdf"
+  [ -f "$name/doc/$d.pdf" ] && [ -f "$name/doc/$d.tex" ] || fail "missing doc/$d.pdf or doc/$d.tex"
+done
+for d in $repodocs; do
+  [ ! -e "$name/doc/$d.pdf" ] && [ ! -e "$name/doc/$d.tex" ] || fail "doc/$d must not be in the archive"
 done
 [ -f "$name/README.md" ] && [ -f "$name/LICENSE" ] || fail "missing README.md or LICENSE"
 junk=$(find $name tds -type f \( -name '*.aux' -o -name '*.log' -o -name '*.out' -o -name '*.toc' -o -name '*.fls' -o -name '*.dvi' \) || true)

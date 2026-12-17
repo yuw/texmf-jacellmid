@@ -33,7 +33,8 @@ local function clamp(u, lo, hi)
 end
 
 -- 確かめた場合の数（どれかが0だと，その場合を省いたモデルでも通ってしまう）
-theory.seen = { fixed = 0, group = 0, overhang = 0, floor = 0, clamped = 0, jump = 0, lines = 0 }
+theory.seen = { fixed = 0, group = 0, overhang = 0, floor = 0, clamped = 0, jump = 0, lines = 0,
+                parref = 0, block = 0 }
 
 local EPS = 2   -- 丸めで一定の大きさをわずかに超えたものを，超えたとみなさない
 
@@ -146,7 +147,7 @@ end
 --   S.p，S.q：地のボディーの高さと深さ
 --   S.delta：マクロの層の動かす量
 --   S.sep：rulesepの決め方（"none"，"dim"，"halfleading"，"linegap"），S.alpha，S.beta
---   S.omega：はみ出してよい量（overhang）．S.gamma：最小距離（inksep．なければrulesepと同じ）
+--   S.omega：はみ出してよい量（overhang）．S.gamma：最小距離（inksep．なければrulesepからoverhangを引いた量）
 --   S.baseline："row"か"cell"．S.percell，S.tall
 --   cells[i]：{kind="ja", p=，q=，inkh=，inkd=}（その大きさのボディーと，インク境界）
 --            {kind="al", inkh=，inkd=}（和文でない字）
@@ -180,6 +181,7 @@ function theory.row(S, cells)
       -- 箱の外形は，1行目の支柱の高さから，最終行の支柱の深さまで
       local drop = (c.lines - 1) * c.skip
       t.glyph = true
+      t.kappa = mid(S.p, S.q) - delta                 -- 行のベースラインから測った，和文の中心
       -- 最終行の下端．和文だけならボディー，和文でない字があればそのインク境界との深いほう
       local low = S.q
       if c.last and c.last.inkd > low then low = c.last.inkd end
@@ -216,7 +218,7 @@ function theory.row(S, cells)
   local mode
   if S.sep ~= "none" or S.gamma or S.percell then mode = "all"
   elseif S.tall then mode = "tall" else mode = "off" end
-  if mode == "off" then return h, d, u end
+  if mode == "off" then return h, d, u, L end
   -- 横罫線とのアキ
   local alpha, beta = S.alpha or 0, S.beta or 0
   if S.sep == "halfleading" or S.sep == "linegap" then
@@ -225,36 +227,45 @@ function theory.row(S, cells)
     if alpha < 0 then alpha = 0 end
     beta = alpha
   end
-  local ga, gb = S.gamma or alpha, S.gamma or beta
+  -- 最小距離の指定がなければ，アキからはみ出してよい量を引いた量
+  local omega = S.omega or 0
+  local ga = S.gamma or math.max(0, alpha - omega)
+  local gb = S.gamma or math.max(0, beta - omega)
   if alpha > 0 or beta > 0 or ga > 0 or gb > 0 then
-    return row_sep(S, L, h0, d0, alpha, beta, ga, gb, mode)
+    local H, D, v = row_sep(S, L, h0, d0, alpha, beta, ga, gb, mode)
+    return H, D, v, L
   end
   -- 手順「アキを設定していない行」
   local tall = (h + d) > (S.hs + S.ds) + TOL
-  if mode ~= "all" and not tall then return h, d, u end
+  if mode ~= "all" and not tall then return h, d, u, L end
   local target = tall and mid(h, d) or mid(S.hs, S.ds)
   if S.baseline == "cell" then
     for i, t in ipairs(L) do
       if t.kappa then
-        u[i] = clamp(target - t.kappa, -d - t.cb, h - t.ct)
+        u[i] = clamp(target - (t.yt + t.yb) // 2 - t.kappa, -d - t.cb, h - t.ct)
+        if u[i] ~= 0 and (t.yt ~= 0 or t.yb ~= 0) then theory.seen.block = theory.seen.block + 1 end
       end
     end
   else
     local cur
     local lo, hi = -math.huge, math.huge
+    local yt, yb = 0, 0
     for _, t in ipairs(L) do
       if t.glyph then
         if not cur then cur = t.kappa end
+        if t.yt > yt then yt = t.yt end
+        if t.yb < yb then yb = t.yb end
         if h0 - t.ct < hi then hi = h0 - t.ct end
         if -d0 - t.cb > lo then lo = -d0 - t.cb end
       end
     end
     if cur then
-      local v = clamp(target - cur, lo, hi)
+      local v = clamp(target - (yt + yb) // 2 - cur, lo, hi)
+      if v ~= 0 and (yt ~= 0 or yb ~= 0) then theory.seen.block = theory.seen.block + 1 end
       for i, t in ipairs(L) do if t.glyph then u[i] = v end end
     end
   end
-  return h, d, u
+  return h, d, u, L
 end
 
 local function pt(sp) return string.format("%.5fpt", sp / 65536) end
@@ -275,9 +286,11 @@ end
 function theory.finish()
   local names = { fixed = "動かさないセルが行を伸ばした", group = "動かすまとまりが行を伸ばした",
                   overhang = "はみ出してよい量の中に収まった", floor = "一定の高さが支柱より大きい",
+                  parref = "段落の和文を基準にして動かした", block = "アキを設定していない行で，段落のまとまりの中央を寄せた",
                   clamped = "寄せる量を範囲に詰めた", jump = "最小距離が余白より大きい",
                   lines = "段落のあるセル" }
-  for _, k in ipairs({ "fixed", "group", "overhang", "floor", "clamped", "jump", "lines" }) do
+  for _, k in ipairs({ "fixed", "group", "overhang", "floor", "clamped", "jump", "lines",
+                       "parref", "block" }) do
     texio.write_nl("[THEORY] " .. names[k] .. "：" .. theory.seen[k] .. "件")
     if theory.seen[k] == 0 then
       theory.ng = theory.ng + 1
@@ -351,14 +364,24 @@ function theory.case(label, S, cells)
   local dm = theory.delta(S.p, S.q, S.hs, S.ds)
   theory.expect(label .. " δ", S.deltatex, dm, 1)
   S.delta = S.deltatex
-  local h, d, u = theory.row(S, cells)
+  local h, d, u, L = theory.row(S, cells)
   theory.expect(label .. " 行の高さ", r.ht, h)
   theory.expect(label .. " 行の深さ", r.dp, d)
+  -- 和文のセルが1つもなく，段落の和文が基準になる行
+  local onlypar, haspar = true, false
+  for _, c in ipairs(cells) do
+    if c.kind == "ja" then onlypar = false end
+    if c.kind == "par" then haspar = true end
+  end
   for i, c in ipairs(cells) do
+    local m = r.c[i]
     if c.kind == "ja" then
-      local m = r.c[i]
       theory.expect(label .. " セル" .. i .. "のベースライン", m and m.base, -S.delta + u[i])
       theory.expect(label .. " セル" .. i .. "のボディーの上端", m and m.jbt, c.p - S.delta + u[i])
+    elseif c.kind == "par" then
+      -- 段落の箱は，外形ごと動く
+      theory.expect(label .. " セル" .. i .. "の段落の箱の上端", m and m.et, L[i].ct + u[i])
+      if onlypar and u[i] ~= 0 then theory.seen.parref = theory.seen.parref + 1 end
     end
   end
   return h, d, u

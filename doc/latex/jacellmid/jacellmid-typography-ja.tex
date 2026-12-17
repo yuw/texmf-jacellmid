@@ -6,7 +6,7 @@
 %% MIT License．全文はリポジトリのLICENSEにある．
 %% <https://github.com/yuw/texmf-jacellmid>
 %%
-%% LuaLaTeXで2回組む．見本の表は実際にjacellmidで組み，寸法は組んだあとで測って出している．
+%% LuaLaTeXで2回組む．見本の表は実際にjacellmidで組み，寸法は組んだあとで計測して出している．
 \documentclass[paper=a4,fontsize=10pt]{jlreq}
 \usepackage{jacellmid-doc}
 \usepackage{hyperref}
@@ -41,7 +41,7 @@
   \large 表の行の中の，天地の位置とアキ\\[.3\baselineskip]
   \normalsize タイポグラフィ編}
 \author{木枝祐介}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -53,7 +53,7 @@
 使い方はマニュアル（\texttt{jacellmid-ja.pdf}），仕組みは技術編（\texttt{jacellmid-technical-ja.pdf}），手順とその性質の証明は理論編（\texttt{jacellmid-theory-ja.pdf}）にある．
 
 見本は，A4判，10\,ptの\pkg{jlreq}で組む（行送り\jcmddim{\baselineskip}，全角\jcmddim{\zw}）．
-数値はこの文書を組むたびに測って出している．
+数値はこの文書を組むたびに計測して出している．
 横組だけを扱う（\pkg{jacellmid}は，縦組では何もしない）．
 「日本語組版処理の要件」（W3C，2020年8月11日版．以下，要件）の記述を引くときは，節の番号を添える．
 
@@ -345,7 +345,7 @@
   \item 行の高さは，地の字の和文のボディーと，指定したアキで決める．
     この高さは行の中身によらない（\kyocho{一定の高さ}）．
   \item 中身が，和文のボディーの上下に，指定した量（\opt{overhang}）を足した範囲（\kyocho{一定の大きさ}）に収まっている行は，一定の高さのままにする．
-  \item 中身がその範囲を超えた行だけを，中身から指定の距離（\opt{inksep}．指定がなければ\opt{rulesep}と同じ）を取れる大きさまで伸ばす．
+  \item 中身がその範囲を超えた行だけを，中身から指定の距離（\opt{inksep}．指定がなければ\opt{rulesep}から\opt{overhang}を引いた値）を取れる大きさまで伸ばす．
     伸ばす量は必要な分だけにする．
 \end{itemize}
 欧文の「g」や括弧，数式の添え字は，インク境界が和文のボディーの外に出る．
@@ -513,7 +513,7 @@
   セルごとの字の大きさ & 地の大きさで決める & そのセルの大きさで決める（\opt{percell}）\\
   中身と横罫線のアキ & \hologo{LaTeX}のまま（設定なし） & 寸法，行間の半分，行間（\opt{rulesep}）\\
   中身が和文のボディーからはみ出してよい量 & 0（はみ出した分だけ行を伸ばす） &量を指定する（\opt{overhang}）\\
-  はみ出してよい量を超えた中身と，横罫線の距離 & アキと同じ & 別の値にする（\opt{inksep}）\\
+  はみ出してよい量を超えた中身と，横罫線の距離 & アキからはみ出してよい量を引いた値 & 別の値にする（\opt{inksep}）\\
   横罫線と行送り & \hologo{LaTeX}のまま（罫線の太さだけ離れる） & 罫線の太さを相殺する（\opt{rulecompensate}）\\\bottomrule
 \end{tabular}
 \end{jcmcenter}

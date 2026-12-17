@@ -38,7 +38,7 @@
 %%   * セルごとのフォントサイズ（percell）… ストラットは表単位なので無理
 %%   * 列単位・セル単位の無効化（\jacellmidoff）… 同上．警告を出して何もしない
 %%
-\ProvidesFile{jacellmid-ptex.def}[2026/12/15 v20261215.0 jacellmid backend for (u)pTeX]
+\ProvidesFile{jacellmid-ptex.def}[2026/12/17 v20261217.0 jacellmid backend for (u)pTeX]
 
 %% 共通部の\jacellmidmeasure から呼ばれる．
 %% \ybaselineshift は和文を動かさないので，\hbox{漢}の測定には影響しない．

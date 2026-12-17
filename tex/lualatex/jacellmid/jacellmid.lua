@@ -33,7 +33,7 @@
 
 jacellmid = jacellmid or {}
 
-jacellmid.version = "v20261215.0"
+jacellmid.version = "v20261217.0"
 
 local HLIST = node.id("hlist")
 local VLIST = node.id("vlist")
@@ -56,11 +56,14 @@ local function is_cellish(n)
 end
 
 local RUNNING = -1073741824
+-- hlistのsubtype．段落の行と，組み終えた表の行
+local LINE, ALIGNROW = 1, 4
 local TOL     = 655      -- 0.01pt
 
 jacellmid.mode   = "off"  -- "off" / "tall" / "all"
 jacellmid.baseline = "row" -- "row"（行のベースラインを揃える）/ "cell"（セルごと）
 jacellmid.nest   = 0
+jacellmid.tables = {}       -- 表の通し番号 → その表の設定
 local CBNAME    = "hpack_filter"
 local CBDESC    = "jacellmid.center_alignment_rows"
 
@@ -121,13 +124,35 @@ end
 -- 「ベースラインの上」とは，累積シフトが0か，経路Aのずらし量δに等しいもの．
 -- 数式の中の和文は1文字ずつ箱に包まれ，LuaTeX-jaがその箱をδだけ下げる
 -- （shiftに入る）．0だけを採ると，数式の中の和文をすべて取りこぼす．
+--
+-- **段落の行にある和文も採る．**p / m / b列のセルや\parbox の中身は縦のボックスで，
+-- その中に段落の行（subtype 1）が並ぶ．行にある和文は，その行のベースラインから測った
+-- 中心を返す（行が縦のボックスのどこにあるかは足さない）．段落のまとまりの位置は，
+-- いちばん上の行といちばん下の行（cell_lines）で別に扱う．
+-- 段落の行でない縦のボックス（分数，上下限，入れ子の表）の中の和文は採らない．
 --------------------------------------------------------------------
 local function on_baseline(offset)
   local d = jacellmid.delta or 0
   return math.abs(offset) <= 1 or math.abs(offset + d) <= 1
 end
 
-local function cell_ja_center(head, offset)
+local cell_ja_center
+
+local function para_ja_center(head)
+  local n = head
+  while n do
+    local c
+    if n.id == HLIST and n.subtype == LINE then
+      c = cell_ja_center(n.head, 0)
+    elseif n.id == VLIST then
+      c = para_ja_center(n.head)
+    end
+    if c then return c end
+    n = n.next
+  end
+end
+
+cell_ja_center = function(head, offset)
   offset = offset or 0
   local n = head
   while n do
@@ -138,6 +163,9 @@ local function cell_ja_center(head, offset)
       -- unsetノードにはshiftフィールドがないのでhlistのときだけ見る
       local s = (n.id == HLIST) and (n.shift or 0) or 0
       local c = cell_ja_center(n.head, offset - s)
+      if c then return c end
+    elseif n.id == VLIST then
+      local c = para_ja_center(n.head)
       if c then return c end
     end
     n = n.next
@@ -373,8 +401,6 @@ end
 -- 行とみなすのは，段落の行（subtype 1）と表の行（subtype 4）だけ．分数や上下限の
 -- ような数式の縦のボックス，先頭が罫線やグルーのボックスには，行がないものとする．
 --------------------------------------------------------------------
-local LINE, ALIGNROW = 1, 4
-
 local function vbox_lines(v, y0, yt, yb)
   local first, last
   local total = 0
@@ -476,23 +502,104 @@ end
 
 --------------------------------------------------------------------
 -- 中身をupだけ上へ動かす．ruleには触らない．
---   glyph … yoffsetは上が正
---   box   … shiftは下が正
+--   glyph   … yoffsetは上が正
+--   box     … shiftは下が正
+--   leaders … 罫や箱を並べるグルー．下線（lua-ulなど），\hrulefill，\dotfill がこれに当たる．
+--             字と一緒に動かさないと，下線が元の高さに取り残される．
+--             罫は，高さと深さの両方が決まっているものだけを動かす．どちらかが成り行きの罫
+--             （colortblの塗りがそうである）は，行の寸法に従うものなので動かさない．
+--             箱は，その中身を動かす
 --------------------------------------------------------------------
-local function move_up(head, up)
+local move_up
+
+local function lead_up(g, up)
+  local l = g.leader
+  if l.id == RULE then
+    if l.height ~= RUNNING and l.depth ~= RUNNING then
+      l.height = l.height + up
+      l.depth  = l.depth - up
+    end
+  elseif l.id == HLIST then
+    move_up(l.head, up)
+  end
+end
+
+move_up = function(head, up)
   local n = head
   while n do
     if n.id == GLYPH then
       n.yoffset = (n.yoffset or 0) + up
     elseif n.id == HLIST or n.id == VLIST then
       n.shift = (n.shift or 0) - up
+    elseif n.id == GLUE then
+      if n.leader then lead_up(n, up) end
     elseif n.id == DISC then
       -- discの中も動かさないと，ハイフンだけ元の高さに取り残される．
-      -- 「経路A-1」のAと1が下がってハイフンだけ残り，宙に浮いて見えた．
       -- 改行したときに使われるpre / postも忘れずに動かす．
       move_up(n.pre,     up)
       move_up(n.post,    up)
       move_up(n.replace, up)
+    end
+    n = n.next
+  end
+end
+
+--------------------------------------------------------------------
+-- マクロの層（LuaTeX-jaのベースラインの補正）は字を動かすが，罫のleadersは動かさない．
+-- 下線や\hrulefill が，字からδだけ離れたままになる．そこで，罫のleadersのとなりの字が
+-- δだけ動いていれば，罫も同じだけ動かす．
+--
+--   * となりの字は，同じリストの中で，後ろ，前の順に探す（箱の中の最初の字も見る）．
+--     字が動いていない所（\jacellmidoff のセル，表の外で組んだ箱）の罫は動かさない
+--   * 縦のリストの中のleaders（縦に並べるもの）は扱わない
+--   * 内側の表の行には入らない．その表の行を組むときに，済ませてある
+--------------------------------------------------------------------
+local function first_glyph(n)
+  if n.id == GLYPH then return n end
+  if n.id == HLIST and (n.shift or 0) == 0 then
+    local c = n.head
+    while c do
+      local g = first_glyph(c)
+      if g then return g end
+      c = c.next
+    end
+  elseif n.id == DISC and n.replace then
+    return first_glyph(n.replace)
+  end
+end
+
+local function neighbor_glyph(g)
+  local n = g.next
+  while n do
+    local x = first_glyph(n)
+    if x then return x end
+    n = n.next
+  end
+  n = g.prev
+  while n do
+    local x = first_glyph(n)
+    if x then return x end
+    n = n.prev
+  end
+end
+
+local function follow_leaders(head, horizontal, delta)
+  local n = head
+  while n do
+    local id = n.id
+    if id == GLUE then
+      local l = n.leader
+      if l and horizontal and l.id == RULE
+         and l.height ~= RUNNING and l.depth ~= RUNNING then
+        local g = neighbor_glyph(n)
+        if g and math.abs((g.yoffset or 0) + delta) <= 1 then
+          lead_up(n, -delta)
+        end
+      end
+    elseif id == HLIST then
+      if n.subtype ~= ALIGNROW then follow_leaders(n.head, true, delta) end
+    elseif id == VLIST then
+      follow_leaders(n.head, false, delta)
     end
     n = n.next
   end
@@ -513,7 +620,7 @@ end
 --                   上下に広げた行．中身によらない（halfleadingなら支柱そのもの）
 --   一定の大きさ … 地のボディーの上下に，はみ出してよい量（overhang）を足した範囲
 --   最小距離     … 一定の大きさを超えた中身と，行の端との距離（inksep．
---                   指定がなければrulesepと同じ）
+--                   指定がなければrulesepからoverhangを引いた量）
 --
 -- 中身が一定の大きさに収まっていれば，行は一定の高さのままにする．超えたときは，
 -- 超えた側の行の端を，中身から最小距離のところまで広げる．上と下は別々に決める．
@@ -657,6 +764,16 @@ local function process_row(row)
   if not sh then dbg("row ht=%d dp=%d:ストラットなし．素通し",
                      row.height, row.depth) return end
 
+  -- 罫のleadersを，マクロの層が動かした字に合わせる
+  local delta = jacellmid.delta or 0
+  if delta ~= 0 then
+    local c = row.head
+    while c do
+      if is_cellish(c) then follow_leaders(c.head, true, delta) end
+      c = c.next
+    end
+  end
+
   local above, below = jacellmid.abovesep or 0, jacellmid.belowsep or 0
   local mode = jacellmid.sepmode or 0
   if mode ~= 0 then
@@ -671,10 +788,13 @@ local function process_row(row)
     if above < 0 then above = 0 end
     below = above
   end
-  -- 最小距離．指定がなければrulesepと同じ
+  -- 最小距離．指定がなければ，rulesepからoverhangを引いた量（0より小さくはしない）．
+  -- 中身が一定の大きさをちょうど超えたときに要る行の端が，一定の高さの端と一致するので，
+  -- はみ出しが増えていくときに行の高さが跳ばない
   local ink = jacellmid.inksep or -1
-  local ca = (ink >= 0) and ink or above
-  local cb = (ink >= 0) and ink or below
+  local tau = jacellmid.overhang or 0
+  local ca = (ink >= 0) and ink or math.max(0, above - tau)
+  local cb = (ink >= 0) and ink or math.max(0, below - tau)
   if above > 0 or below > 0 or ca > 0 or cb > 0 then
     return process_row_sep(row, sh, sd, above, below, ca, cb)
   end
@@ -699,7 +819,9 @@ local function process_row(row)
         dbg("  cell wd=%d cur=%s", c.width, tostring(cur))
         -- 和文のないセルは基準が決まらないので触らない
         if cur then
-          local up = target - cur
+          -- 段落があるときは，いちばん上の行からいちばん下の行までの中央を寄せる
+          local yt, yb = cell_lines(c.head, 0, 0, 0, 0)
+          local up = target - (yt + yb) // 2 - cur
           if up ~= 0 then
             local top, bot = content_extent(c.head)
             if top and bot then
@@ -726,12 +848,14 @@ local function process_row(row)
     -- 和文のラベルは行の中央に来る．
     local cur
     local lo, hi = -math.huge, math.huge
+    local yt, yb = 0, 0
     local cells = {}
     local c = row.head
     while c do
       if is_cellish(c) and has_glyph(c.head) then
         cells[#cells+1] = c
         if not cur then cur = cell_ja_center(c.head, 0) end
+        yt, yb = cell_lines(c.head, 0, 0, yt, yb)
         local top, bot = content_extent(c.head)
         if top and bot then
           if h0 - top < hi then hi = h0 - top end
@@ -743,7 +867,8 @@ local function process_row(row)
     dbg("  row: cur=%s 許容[%s, %s] セル%d", tostring(cur), tostring(lo), tostring(hi), #cells)
     -- 和文のない行は基準が決まらないので触らない
     if cur then
-      local up = target - cur
+      -- 段落があるときは，いちばん上の行からいちばん下の行までの中央を寄せる
+      local up = target - (yt + yb) // 2 - cur
       if up > hi then up = hi end
       if up < lo then up = lo end
       if up ~= 0 then
@@ -787,8 +912,16 @@ end
 -- セル1つの高さと深さを大きくしておけば，行全体がその寸法になる
 -- （セルの高さと深さは，表を組み終えるときに行のものへ置き換えられる）．
 --------------------------------------------------------------------
+local SETTINGS = { "sepmode", "body", "abovesep", "belowsep", "overhang",
+                   "inksep", "baseline", "delta" }
+
 local function filter(head, groupcode)
   if groupcode == "fin_row" and jacellmid.mode ~= "off" then
+    -- この行の表の設定．行を組んでいる所の\jacellmid@tblid が，表の通し番号である．
+    -- 番号のない行（無効にした表，縦組の表）は処理しない
+    local s = jacellmid.tables[tex.count["jacellmid@tblid"]]
+    if not s then return head end
+    for _, k in ipairs(SETTINGS) do jacellmid[k] = s[k] end
     local h, d, first = row_dims(head)
     if first then
       local row = { head = head, height = h, depth = d }
@@ -808,6 +941,7 @@ end
 --------------------------------------------------------------------
 function jacellmid.enter(mode, abovesep, belowsep)
   if jacellmid.nest == 0 then
+    jacellmid.tables = {}
     jacellmid.mode = mode
     jacellmid.abovesep = tonumber(abovesep) or 0
     jacellmid.belowsep = tonumber(belowsep) or 0
@@ -828,7 +962,18 @@ function jacellmid.leave()
       jacellmid.registered = false
     end
     jacellmid.mode = "off"
+    jacellmid.tables = {}
   end
+end
+
+--------------------------------------------------------------------
+-- 表の設定を受け取る．行を組むときに，その行の表の番号で引く．
+-- 対象の環境の外では行を処理しないので，覚えない．
+-- @param id 表の通し番号
+-- @param t  設定（寸法はsp）
+--------------------------------------------------------------------
+function jacellmid.tell(id, t)
+  if jacellmid.nest > 0 then jacellmid.tables[id] = t end
 end
 
 return jacellmid

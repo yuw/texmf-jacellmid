@@ -35,7 +35,7 @@
 %% LaTeXカーネルは\DeclareKeys / \ProcessKeyOptions（2022-06-01）まで遡れる．
 %% TeX Live 2025のカーネルでも通る．
 \NeedsTeXFormat{LaTeX2e}[2022/06/01]
-\ProvidesPackage{jacellmid}[2026/12/15 v20261215.0 Visual vertical centering of Japanese in table cells]
+\ProvidesPackage{jacellmid}[2026/12/17 v20261217.0 Visual vertical centering of Japanese in table cells]
 
 \RequirePackage{array}
 
@@ -116,7 +116,9 @@
 \newif\ifjacellmid@rowbase \jacellmid@rowbasetrue
 
 %% ノード層を効かせる環境（LuaTeXのみ意味を持つ）．既定はtabular系だけ．
-\def\jacellmid@envlist{tabular,tabular*}
+%% tabularxは中でtabular* を命令の形（\tabular*）で呼び，tabular* の環境フックは
+%% 走らないので，tabularxそのものを並べておく（読み込まれていなければ何も起きない）．
+\def\jacellmid@envlist{tabular,tabular*,tabularx}
 
 %% ------------------------------------------------------------------
 %% オプション．名前はエンジン共通にしてある．
@@ -377,7 +379,7 @@
 %%
 %% 行を，和文のボディーから行の端までがrulesepになる，中身によらない一定の高さにする．
 %% 中身がボディーの外にoverhangより多く出た行だけを，出た側に，中身からinksep
-%% （指定がなければrulesep）を取れる所まで伸ばす．
+%% （指定がなければrulesepからoverhangを引いた量）を取れる所まで伸ばす．
 %%
 %% 何から測るか:
 %%   和文のセル … ボディー（jacellmidが中央そろえに使っているのと同じ基準）．
@@ -497,6 +499,75 @@
   \renewcommand*\hline{%
     \noalign{\ifnum0=`}\fi
       \jacellmid@hline}%
+}
+
+%% ------------------------------------------------------------------
+%% longtableの横罫線
+%%
+%% longtableは環境の中で\hline を\LT@hline に入れ替える．\LT@hline は
+%% 罫線1本を「罫線の行，\arrayrulewidth だけ戻るアキ，同じ罫線の行」と組む
+%% （あいだで改ページしたとき，前のページの下端と次のページの上端の両方に
+%% 罫線を出すため）．縦方向に占める量は\arrayrulewidth で，\hline と同じである．
+%%
+%% 罫線の組み方はlongtable（とcolortbl，タグ付け）のものをそのまま使い，
+%% 罫線群の前後に，総厚みの半分ずつ戻るアキを足す．
+%%
+%%   * 相殺しないときは，もとの\LT@hline をそのまま呼ぶ（何も足さない）．
+%%   * 続く\hline は自分で数え，もとの\LT@hline を1本ずつ呼ぶ．
+%%     あいだには\doublerulesep のアキを入れる．もとの\LT@hline に
+%%     「続きが\hline か」を見させないので，その判定のしかたに左右されない．
+%%   * アキは\penalty\@M の後ろに置く．前の行と罫線のあいだ，罫線と次の行の
+%%     あいだでは，もとの\LT@hline と同じく改ページしない．
+%%   * 二重罫線のあいだの色（\doublerulesepcolor）は塗らない．
+%%
+%% \LT@hline そのものを置き換えるので，longtableが\let\hline\LT@hline した
+%% あとも\ifx\hline\LT@hline は真のままである（booktabsがこれを見る）．
+\newcommand*\jacellmid@ifrulecomp{%
+  \ifjacellmid@enabled
+    \ifjacellmid@rulecomp
+      \expandafter\expandafter\expandafter\@firstoftwo
+    \else
+      \expandafter\expandafter\expandafter\@secondoftwo
+    \fi
+  \else
+    \expandafter\@secondoftwo
+  \fi}
+\newcommand*\jacellmid@LT@hline{%
+  \noalign{\ifnum0=`}\fi
+    \jacellmid@nrule\@ne
+    \futurelet\reserved@a\jacellmid@LT@scan}
+\newcommand*\jacellmid@LT@scan{%
+  \ifx\reserved@a\hline
+    \expandafter\jacellmid@LT@eat
+  \else
+    \expandafter\jacellmid@LT@out
+  \fi}
+\newcommand*\jacellmid@LT@eat[1]{%
+  \advance\jacellmid@nrule\@ne
+  \futurelet\reserved@a\jacellmid@LT@scan}
+%% \noalign を閉じると局所的な値は失われるので，あとで使うものは大域的に持つ．
+\newcommand*\jacellmid@LT@out{%
+  \jacellmid@rulespan\jacellmid@nrule\arrayrulewidth
+  \advance\jacellmid@nrule\m@ne
+  \advance\jacellmid@rulespan\jacellmid@nrule\doublerulesep
+  \xdef\jacellmid@LT@half{\the\dimexpr.5\jacellmid@rulespan\relax}%
+  \global\let\jacellmid@LT@rest\@empty
+  \@whilenum\jacellmid@nrule>\z@\do{%
+    \g@addto@macro\jacellmid@LT@rest{\jacellmid@LT@gap\jacellmid@LT@orig}%
+    \advance\jacellmid@nrule\m@ne}%
+  \penalty\@M
+  \vskip-\jacellmid@LT@half
+  \ifnum0=`{\fi}%
+  \jacellmid@LT@orig
+  \jacellmid@LT@rest
+  \noalign{\penalty\@M\vskip-\jacellmid@LT@half}}
+\newcommand*\jacellmid@LT@gap{%
+  \noalign{\penalty-\@medpenalty\vskip\doublerulesep}}
+\AtBeginDocument{%
+  \@ifundefined{LT@hline}{}{%
+    \let\jacellmid@LT@orig\LT@hline
+    \def\LT@hline{%
+      \jacellmid@ifrulecomp\jacellmid@LT@hline\jacellmid@LT@orig}}%
 }
 
 %% ------------------------------------------------------------------

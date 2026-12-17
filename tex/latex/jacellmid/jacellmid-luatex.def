@@ -14,7 +14,7 @@
 %%     表の総高さ・罫線の位置・colortblの塗り範囲・列幅はいっさい変わらない．
 %%   経路B（ノード層）… jacellmid.lua．組み上がった行を捕まえて置き直す．
 %%
-\ProvidesFile{jacellmid-luatex.def}[2026/12/15 v20261215.0 jacellmid backend for LuaTeX-ja]
+\ProvidesFile{jacellmid-luatex.def}[2026/12/17 v20261217.0 jacellmid backend for LuaTeX-ja]
 
 %% 経路B用のLuaを読む
 \directlua{
@@ -61,6 +61,7 @@
 %% ------------------------------------------------------------------
 \jacellmid@AtTableInit{%
   \jacellmiddelta\z@
+  \jacellmid@tblid\z@
   \ifjacellmid@enabled
     \jacellmid@ifyoko{\jacellmid@calc \jacellmid@tellsep}{}%
   \fi
@@ -82,16 +83,28 @@
 %% という文字列が渡る．「unexpected symbol near '='」で落ちるが，
 %% \directlua のエラーはログの途中に紛れるので気づきにくい．
 %% セミコロンで文を区切っておけば，空白が消えても壊れない．
+%%
+%% 設定は表ごとに渡す．表に通し番号を付け，その番号を\jacellmid@tblid に（局所的に）
+%% 入れておく．Lua側は，行を組むときにこの番号を読んで，その表の設定を使う．
+%% 入れ子の表を組み終えると\jacellmid@tblid は外側の表の番号に戻るので，
+%% 外側の表の続きの行は，外側の表の設定で処理される．
+%% 無効にした表と縦組の表では番号が0のままになり，Lua側は行を処理しない．
+\newcount\jacellmid@tblid
+\newcount\jacellmid@tblserial
 \newcommand*\jacellmid@tellsep{%
+  \global\advance\jacellmid@tblserial\@ne
+  \jacellmid@tblid\jacellmid@tblserial
   \directlua{
-    jacellmid.sepmode = \number\jacellmid@sepmode;
-    jacellmid.body     = \number\jacellmidbody;
-    jacellmid.abovesep = \number\jacellmidabovesep;
-    jacellmid.belowsep = \number\jacellmidbelowsep;
-    jacellmid.overhang = \number\jacellmidoverhang;
-    jacellmid.inksep   = \ifjacellmid@inksep\number\jacellmidinksep\else -1\fi;
-    jacellmid.baseline = "\ifjacellmid@rowbase row\else cell\fi";
-    jacellmid.delta    = \number\jacellmiddelta;
+    jacellmid.tell(\number\jacellmid@tblid, {
+      sepmode  = \number\jacellmid@sepmode,
+      body     = \number\jacellmidbody,
+      abovesep = \number\jacellmidabovesep,
+      belowsep = \number\jacellmidbelowsep,
+      overhang = \number\jacellmidoverhang,
+      inksep   = \ifjacellmid@inksep\number\jacellmidinksep\else -1\fi,
+      baseline = "\ifjacellmid@rowbase row\else cell\fi",
+      delta    = \number\jacellmiddelta,
+    })
   }%
 }
 \jacellmid@AtCellInit{\jacellmidon}

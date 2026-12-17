@@ -19,7 +19,7 @@
   \large 表のセルの中で和文を天地中央に置く\\[.3\baselineskip]
   \normalsize 技術編}
 \author{木枝祐介}
-\date{v20261215.0}
+\date{v20261217.0}
 
 \begin{document}
 \maketitle
@@ -29,7 +29,7 @@
 表の行の中央と和文のボディーの中心との差を求めて，\hologo{LuaTeX}-jaではセルの中身を，(u)\pTeX{}では行の枠を動かすこと，行のセルが出そろった時点で行を調べて置き直すこと（\hologo{LuaTeX}），セルと横罫線とのアキ，横罫線の太さの相殺，設定を表ごとに評価し直す仕組み，古い\pkg{array}のための定義，検証の方法を扱う．
 使い方はマニュアル（\texttt{jacellmid-ja.pdf}），体裁の判断はタイポグラフィ編（\texttt{jacellmid-typography-ja.pdf}），手順の性質の証明は理論編（\texttt{jacellmid-theory-ja.pdf}）にある．
 
-数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに測って出している．
+数値は，A4判，10\,ptの\pkg{jlreq}でこの文書を組むたびに計測して出している．
 
 \tableofcontents
 
@@ -323,12 +323,19 @@ end
 \end{code}
 
 \subsection{登録と解除}
+\label{sec:register}
 
 コールバックは対象の環境（\opt{env}）の中でだけ登録する．
 \texttt{env/}\meta{環境名}\texttt{/before}で登録し，\texttt{/after}で外す．
 入れ子はLuaの側で数え，いちばん外の環境を出るときに外す．
 登録と解除は，\texttt{luatexbase.add\_to\_callback}と\texttt{luatexbase.remove\_from\_callback}で行う．
 \texttt{hpack\_filter}は\cs{hbox}を組むたびに呼ばれるので，表の外では登録しない．
+
+表の設定（\ref{sec:keys}節の表\ref{tab:luavars}）は，表ごとに持つ．
+\texttt{tbl/init}で表に通し番号を付け，その番号を\cs{count}のレジスタ（\cs{jacellmid@tblid}）に局所的に入れ，設定を番号と組にしてLuaへ渡す．
+行を組むとき，Luaの側はレジスタの値を読み，その番号の設定を使う．
+内側の表を組み終えると，レジスタは外側の表の番号に戻るので，外側の表の続きの行は外側の表の設定で処理される．
+無効にした表と縦組の表では番号が0のままで，行は処理しない．
 
 登録するときに，処理の種類を決める．
 \begin{jcmcenter}{tab:mode}{ノードの層の処理の種類}
@@ -349,6 +356,7 @@ end
   \item 行の支柱を探す．
     行の最初のセルにある，幅が0で，高さと深さの指定された罫線である．
     支柱のない行（\pkg{longtable}の罫線だけの行など）は何もしない．
+  \item $\delta$が0でなければ，罫を並べたもの（\texttt{leaders}）を，となりの字に合わせる（\ref{sec:move}節）．
   \item 横罫線とのアキが設定されていれば，\ref{sec:sep}節の手順で，行の高さと深さを決め，中身を動かして終わる（\texttt{process\_row\_sep}）．
   \item 行の高さと深さの和が，支柱の高さと深さの和より大きければ（0.01\,ptを超える差），背の高い行とする．
     背の高い行でなく，種類が\texttt{all}でもなければ，ここで終わる．
@@ -362,16 +370,27 @@ end
 
 動かすのはセルの直下にあるものである．
 \begin{jcmcenter}{tab:move}{動かすものと，動かし方}
-\begin{tabular}{ll}
+\begin{tabular}{>{\raggedright\arraybackslash}p{.4\linewidth}>{\raggedright\arraybackslash}p{.5\linewidth}}
 \toprule
   ノード & 扱い\\\midrule
   字（\texttt{glyph}） & \texttt{yoffset}に加える（上が正）\\
   箱（\texttt{hlist}，\texttt{vlist}） & \texttt{shift}から引く（下が正）\\
   行分割の候補（\texttt{disc}） & 中の\texttt{pre}，\texttt{post}，\texttt{replace}も同じように動かす\\
+  罫を並べたもの（\texttt{leaders}を持つ\texttt{glue}） & 罫の高さに加え，深さから引く．高さと深さの両方が決まっている罫だけ\\
+  箱を並べたもの（同上） & 並べる箱が横の箱なら，その中身を同じように動かす\\
   罫線（\texttt{rule}） & 動かさない\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
-罫線，\pkg{colortbl}の塗り，支柱は，どれも\texttt{rule}なので，動かない．
+罫線と支柱は\texttt{rule}なので，動かない．
+\pkg{colortbl}の塗りは，高さと深さが成り行きの罫を並べたもの（\texttt{leaders}）で，行の大きさに従う．
+これも動かさない．
+下線（\pkg{lua-ul}など）と\cs{hrulefill}は高さと深さの決まった罫を並べたもの，\cs{dotfill}は箱を並べたものである．
+
+マクロの層（\hologo{LuaTeX}-jaのベースラインの補正）は，字を$\delta$だけ動かすが，罫を並べたものは動かさない．
+そこで，行を処理するときに，セルの中（箱の中を含む）の罫を並べたものを調べ，同じ並びの中のとなりの字（後ろ，前の順に探す．ずらしていない箱の中の最初の字も見る）の\texttt{yoffset}が$-\delta$に等しければ，罫も$\delta$だけ下げる．
+字が動いていない所（\cs{jacellmidoff}のセル，表の外で組んだ箱）の罫は，動かない．
+縦の並びの中のものは扱わない．
+組み終えた表の行（内側の表）には入らない（その表の行を組むときに済んでいる）．
 「-」を書いた所は\texttt{disc}になり，見えているハイフンの字は\texttt{replace}の中にある．
 \texttt{disc}の中を動かさないと，ハイフンだけが元の高さに残る．
 
@@ -390,9 +409,16 @@ local m   = fmt.char_type[ct]      -- m.height，m.depth（sp．字の大きさ�
 上付き，下付き，\cs{raisebox}の中の字は，これに当たらない．
 $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ，\hologo{LuaTeX}-jaがその箱を$\delta$だけ下げるからである．
 
+段落の行にある和文も使う．
+\texttt{p}列などのセルや\cs{parbox}の中身は縦の箱で，その中に段落の行（\texttt{hlist}のsubtypeが1）が並ぶ．
+行にある和文からは，その行のベースラインから測った中心を求める（行が縦の箱のどこにあるかは加えない）．
+段落のまとまりの位置は，いちばん上の行といちばん下の行の位置（\ref{sec:lines}節の$y^+$，$y^-$）で扱い，目標から$(y^++y^-)/2$を引いた所へ，いまの中心を寄せる．
+段落のいちばん上の行からいちばん下の行までの中央が，目標に来る．
+段落の行でない縦の箱（分数，上下の限界，入れ子の表）の中の和文は使わない．
+
 \opt{baseline}によって，動かす量の決め方が違う．
 \begin{itemize}
-  \item \opt{baseline=cell}：セルごとに，目標といまの中心との差だけ動かす．
+  \item \opt{baseline=cell}：セルごとに，目標（段落があれば，上の$(y^++y^-)/2$を引いたもの）といまの中心との差だけ動かす．
     和文のないセルは動かさない．
     動かした結果，セルの中身（字と箱．罫線は除く）が行の上端か下端を越えるときは，越えない所までに詰める．
     行の高さを決めているセルは，これで動かなくなる．
@@ -406,7 +432,7 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
 \section{横罫線とのアキ}
 \label{sec:sep}
 
-\opt{rulesep}（上と下の値を$\alpha$，$\beta$と書く），\opt{overhang}（$\omega$），\opt{inksep}（上と下の値を$\gamma^+$，$\gamma^-$と書く．設定がなければ$\alpha$，$\beta$）のどれかが設定された行は，\texttt{process\_row\_sep}が処理する．
+\opt{rulesep}（上と下の値を$\alpha$，$\beta$と書く），\opt{overhang}（$\omega$），\opt{inksep}（上と下の値を$\gamma^+$，$\gamma^-$と書く．設定がなければ$\max(0,\alpha-\omega)$，$\max(0,\beta-\omega)$）のどれかが設定された行は，\texttt{process\_row\_sep}が処理する．
 式と，その性質の証明は，理論編（\texttt{jacellmid-theory-ja.pdf}）の「横罫線とのアキ」の節にある．
 
 \subsection{中身の範囲の測り方}
@@ -448,6 +474,7 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
 こうして求めた範囲は箱の外形の内側にある．
 
 \subsection{段落の行}
+\label{sec:lines}
 
 セルの中の縦の箱について，先頭と末尾にある横の箱が，段落の行（subtypeが1）か，表の行（subtypeが4）なら，そのベースラインの位置を記録する（\texttt{cell\_lines}，\texttt{vbox\_lines}）．
 行のすべてのセルにわたって，いちばん上の行の位置$y^+\ge 0$と，いちばん下の行の位置$y^-\le 0$を求める．
@@ -525,8 +552,16 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
 
 \cs{cline}は置き換えない．
 \hologo{LaTeX}の\cs{cline}は，罫線の後に罫線の太さの負のアキを入れている．
-\pkg{longtable}は，環境の中で\cs{hline}を自分の定義（\cs{LT@hline}）に入れ替えるので，\pkg{longtable}の横罫線には，置き換えた\cs{hline}は使われず，相殺は効かない．
-\pkg{booktabs}の\cs{toprule}などは，\cs{hline}を使わないので，やはり効かない．
+\pkg{booktabs}の\cs{toprule}などは，\cs{hline}を使わないので，相殺は効かない．
+
+\pkg{longtable}は，環境の中で\cs{hline}を自分の定義（\cs{LT@hline}）に入れ替えるので，置き換えた\cs{hline}は使われない．
+\pkg{longtable}の横罫線は，\cs{LT@hline}を置き換えて相殺する（\pkg{longtable}が読み込まれているとき，\verb|\begin{document}|で置き換える）．
+\cs{LT@hline}は，罫線1本を，罫線の行，罫線の太さだけ戻るアキ，同じ罫線の行の順に組む（改ページがその間に入ると，前のページの末尾と次のページの先頭の両方に罫線が出る）．
+この並びは変えずに，もとの\cs{LT@hline}を1本ずつ呼び，まとまりの前と後に$-T/2$のアキを，罫線の間に\cs{doublerulesep}のアキを入れる．
+前後のアキの手前には，改ページを禁じるペナルティを置く．
+相殺が無効なときは，もとの\cs{LT@hline}をそのまま呼ぶ．
+\cs{LT@hline}そのものを置き換えるので，\pkg{booktabs}が\pkg{longtable}の中かどうかを見る判定（\cs{hline}が\cs{LT@hline}に等しいか）は，変わらない．
+罫線の間は，\cs{doublerulesepcolor}の色では塗らない．
 
 \section{設定を表ごとに評価し直す}
 \label{sec:lazy}
@@ -612,8 +647,9 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
 \cs{count}への代入は「=」を省いて書いている．
 
 \texttt{tbl/init}で，\hologo{TeX}の側の値をLuaのテーブル\texttt{jacellmid}に渡す．
+\texttt{baseline}から\texttt{inksep}までは，表ごとに\texttt{tables}に覚え，行を組むときに，その行の表のものを写す（\ref{sec:register}節）．
 \begin{jcmcenter}{tab:luavars}{Luaのテーブル\texttt{jacellmid}の変数}
-\begin{tabular}{ll}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{.6\linewidth}}
 \toprule
   変数 & 内容\\\midrule
   \texttt{mode} & 処理の種類（\texttt{off}，\texttt{tall}，\texttt{all}）\\
@@ -625,6 +661,7 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
   \texttt{overhang} & \opt{overhang}の値（sp）\\
   \texttt{inksep} & \opt{inksep}の値（sp）．設定されていなければ$-1$\\
   \texttt{nest} & 対象の環境の入れ子の深さ\\
+  \texttt{tables} & 表の通し番号から，その表の設定（\texttt{baseline}から\texttt{inksep}まで）を引くテーブル\\
   \texttt{debug} & 真にすると，行ごとの処理をログに書く\\
   \texttt{version} & 版\\\bottomrule
 \end{tabular}
@@ -696,7 +733,13 @@ $-\delta$も認めるのは，数式の中の和文が1字ずつ箱に包まれ�
   上付きの和文を基準にする & 行のベースライン，ボディーの中心が合わない\\
   \pkg{colortbl}の色付けを行わない & 罫線の色が合わない\\
   行を，\pkg{lua-ul}のファイルが作るコールバックで捕まえる & \texttt{deps}が落ちる（ファイルがないと，背の高い行が置き直されない）\\
-  設定を表ごとに評価し直さない & \cs{small}の表の高さ，増減の指定の結果が合わない\\\bottomrule
+  設定を表ごとに評価し直さない & \cs{small}の表の高さ，増減の指定の結果が合わない\\
+  行の処理に，最後に渡された設定を使う & 入れ子の表の後の行の高さが合わない\\
+  罫を並べたものを動かさない & 罫と，となりの字の位置が合わない\\
+  成り行きの罫も動かす & 塗りのあるセルで，罫の数が合わない\\
+  内側の表の行の罫をもう一度調べる & 入れ子の表で，罫と字の位置が合わない\\
+  段落の行の和文を使わない & 段落の箱の位置が合わない\\
+  \pkg{longtable}の罫線の後のアキを入れない & \pkg{longtable}の行送りが合わない\\\bottomrule
 \end{tabular}
 \end{jcmcenter}
 
@@ -710,19 +753,16 @@ PDF/UA-2の検証（\pkg{veraPDF}）だけでは，本文が構造から抜け�
 \label{sec:known}
 
 \begin{itemize}
-  \item \kyocho{\opt{overhang}だけを設定したとき}．\opt{inksep}の既定は\opt{rulesep}と同じなので，中身が一定の大きさを超えた所で，行の高さが\opt{overhang}の分だけ一度に増える．
   \item \kyocho{上下の限界の付く数式}．数式の縦の箱は，先頭と末尾がカーンなので，外形のまま測る．
     上下の限界の外側の余白の分だけ，インク境界で測ったアキが大きい．
   \item \kyocho{箱の高さと深さの求め方}．支柱を除くかどうかを，箱の高さと深さが，中身から求めた値に一致するかで決める．
     求め方は\hologo{LuaTeX}の規則を写したものである．
     一致しないと判定した箱は，外形のまま測る（その箱の中の支柱は除かれない）．
   \item \kyocho{入れ子の表の塗り}．セルの中に置いた表の\pkg{colortbl}の塗り（\texttt{leaders}）は，中身の範囲に数えない．
-  \item \kyocho{段落のセル}．\texttt{p}列などのセルの中身は縦の並びの箱で，その中の和文は，動かす量を決めるのに使わない．
-  \item \kyocho{\pkg{tabularx}}．\texttt{tabularx}環境は，既定ではノードの層の対象でない（環境のフックは\texttt{tabularx}の名前で登録する必要がある）．
-    \cs{jacellmidaddenv}で加える．
-  \item \kyocho{\pkg{lua-ul}の下線}．下線は，字でも箱でもないので，動かさない．
-    字を動かすと，下線は元の位置に残る．
-  \item \kyocho{\pkg{longtable}と\pkg{booktabs}の罫線}．罫線の太さの相殺は効かない（\ref{sec:hline}節）．
+  \item \kyocho{罫を並べたもの}．となりの字のない並びにあるもの（字のない箱の中の\cs{hrulefill}など）は，マクロの層が字を動かした量には付いてこない．
+    横罫線とのアキでは，中身の範囲に数えない．
+  \item \kyocho{入れ子の表の処理の種類}．処理の種類（\texttt{off}，\texttt{tall}，\texttt{all}）は，いちばん外の対象の環境に入るときに決まり，内側の表では変わらない．
+  \item \kyocho{\pkg{booktabs}の罫線}．罫線の太さの相殺は効かない（\ref{sec:hline}節）．
   \item \kyocho{\pkg{tabularray}}．\cs{halign}を使わないので，対象でない．
   \item \kyocho{縦組}．何もしない．
 \end{itemize}

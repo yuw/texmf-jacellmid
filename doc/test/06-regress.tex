@@ -809,7 +809,7 @@
 % C-31: overhang（地のボディーからはみ出してよい量）
 %
 % インク境界がこの範囲に収まっている行は，一定の高さのままになる．
-% 超えた行は，中身から最小距離（指定がなければrulesep）のところまで伸びる．
+% 超えた行は，中身から最小距離（指定がなければrulesepからoverhangを引いた量）のところまで伸びる．
 \directlua{texio.write_nl("[CHECK] ---- C-31-overhang ----")}
 \begingroup
   \jacellmidmeasure
@@ -839,16 +839,38 @@
       -\number\dimexpr\jacellmidcenter-(\ht\strutbox-\dp\strutbox)/2\relax,
       "C-31-段落のある行は動かない")}%
   \endgroup
-  % 超えたものには，rulesepと同じ距離を取る
+  % 超えたものには，rulesepからoverhangを引いた距離を取る
   \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
-  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr30pt+\HL sp\relax,
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr30pt+\HL sp-.2\zw\relax,
     \number\dp\strutbox, "C-31-超えた図")}%
+  % はみ出しが増えていくとき，行の高さは跳ばない．一定の大きさをわずかに超えた図の行は，
+  % 一定の高さより，超えた分だけ高い
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    和文 & \rule{5pt}{\dimexpr\ht\strutbox-\HL sp+.2\zw-.1pt\relax}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\ht\strutbox,
+    \number\dp\strutbox, "C-31-わずかに収まる図")}%
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    和文 & \rule{5pt}{\dimexpr\ht\strutbox-\HL sp+.2\zw+.1pt\relax}\\\hline\end{tabular}}%
+  \directlua{probe.expect_rowhd(0, 1, \number\dimexpr\ht\strutbox+.1pt\relax,
+    \number\dp\strutbox, "C-31-わずかに超えた図")}%
   % 地の字と大きい字が並ぶ行．まとまりは一定の大きさを上にだけ超えるが，大きい字の下にも
-  % rulesepと同じ距離が要る（超える側だけに取ると，大きい字が行の中央から外れる）
+  % 同じ距離が要る（超える側だけに取ると，大きい字が行の中央から外れる）．
+  % 行は，大きい字のボディーの上下にこの距離を取った高さになる
   \begingroup
     \jacellmidsetup{baseline=row}%
+    {\Large\jacellmidmeasure\xdef\LargeBody{\number\jacellmidbody}}%
     \setbox0\vbox{\begin{tabular}{|l|l|l|}\hline 和文 & {\Large 大} & 和文\\\hline\end{tabular}}%
-    \directlua{probe.expect_clearance(0, \HL, "C-31-地の字と大きい字の行")}%
+    \directlua{probe.expect_clearance(0, \number\dimexpr\HL sp-.2\zw\relax,
+      "C-31-地の字と大きい字の行")}%
+    \directlua{probe.expect_rowtotal(0,
+      \number\dimexpr\LargeBody sp+2\dimexpr\HL sp-.2\zw\relax\relax,
+      "C-31-地の字と大きい字の行の高さ")}%
+    % 最小距離をrulesepと同じにすれば，大きい字の上下にrulesepを取る
+    \jacellmidsetup{inksep=\HL sp}%
+    \setbox0\vbox{\begin{tabular}{|l|l|l|}\hline 和文 & {\Large 大} & 和文\\\hline\end{tabular}}%
+    \directlua{probe.expect_clearance(0, \HL, "C-31-最小距離をrulesepと同じにした行")}%
+    \directlua{probe.expect_rowtotal(0, \number\dimexpr\LargeBody sp+2\dimexpr\HL sp\relax\relax,
+      "C-31-最小距離をrulesepと同じにした行の高さ")}%
   \endgroup
   % resetで0に戻ること
   \jacellmidsetup{reset}%
@@ -882,6 +904,165 @@
   \setbox0\hbox{\begin{tabular}{|l|l|}\hline 和文 & \rule{5pt}{30pt}\\\hline\end{tabular}}%
   \directlua{probe.expect_rowhd(0, 1, \number\dimexpr31pt\relax,
     \number\dp\strutbox, "C-32-inksepだけの図")}%
+\endgroup
+
+%======================================================================
+% C-33: longtableの横罫線の太さの相殺
+%
+% longtableは環境の中で\hline を自分の\LT@hline に入れ替える．
+% \LT@hline の前後に，罫線群の総厚みの半分ずつ戻るアキを足している．見るのは，
+%   * 相殺すると，罫線を挟んだ行送りが罫線のないときと同じになること
+%   * 罫線どうしの間隔が\doublerulesep で，群の中心が行の境にあること
+%   * 相殺しないときは，jacellmidを無効にしたときと何も変わらないこと
+\ifdefined\JCMNOLT\else
+\directlua{texio.write_nl("[CHECK] ---- C-33-longtableの罫線 ----")}
+\begingroup
+  \edef\BS{\number\dimexpr\baselineskip\relax}%
+  \edef\DRS{\number\dimexpr\doublerulesep\relax}%
+  \def\LtTbl#1{\begin{longtable}{|l|l|}\hline 和文 & 和文\\#1 和文 & 和文\\#1
+    和文 & 和文\\\hline\end{longtable}}%
+  \setbox0\vbox{\LtTbl{\hline}}%
+  \directlua{probe.expect_ltrule(0,
+    \number\dimexpr\baselineskip+\arrayrulewidth\relax, nil, 0,
+    "C-33-設定なし（罫線ぶん広い）")}%
+  \jacellmidsetup{rulecompensate}%
+  \setbox0\vbox{\LtTbl{\hline}}%
+  \directlua{probe.expect_ltrule(0, \BS, 1, 0, "C-33-1本")}%
+  \setbox0\vbox{\LtTbl{\hline\hline}}%
+  \directlua{probe.expect_ltrule(0, \BS, 2, \DRS, "C-33-2本")}%
+  \setbox0\vbox{\LtTbl{\hline\hline\hline}}%
+  \directlua{probe.expect_ltrule(0, \BS, 3, \DRS, "C-33-3本")}%
+  {\setlength\arrayrulewidth{2pt}%
+   \setbox0\vbox{\LtTbl{\hline}}%
+   \directlua{probe.expect_ltrule(0, \BS, 1, 0, "C-33-太い罫線")}}%
+  \setbox0\vbox{\LtTbl{}}%
+  \directlua{probe.expect_ltrule(0, \BS, nil, 0, "C-33-罫線なし")}%
+  % アキを設定すると相殺も働く
+  \jacellmidsetup{reset}%
+  \jacellmidsetup{rulesep=halfleading}%
+  \setbox0\vbox{\LtTbl{\hline}}%
+  \directlua{probe.expect_ltrule(0, \BS, 1, 0, "C-33-アキを設定")}%
+  \jacellmidsetup{reset}%
+\endgroup
+% 相殺しないときは，無効にしたときと同じ
+\begingroup
+  \def\LtTbl{\begin{longtable}{|l|l|}\hline 和文 & 和文\\\hline\hline 和文 & 和文\\\hline
+    和文 & 和文\\\hline\end{longtable}}%
+  \jacellmiddisable
+  \setbox0\vbox{\LtTbl}%
+  \directlua{probe.remember("C-33-相殺なしは無効と同じ", 0)}%
+  \jacellmidenable
+  \jacellmidsetup{rulecompensate=false}%
+  \setbox0\vbox{\LtTbl}%
+  \directlua{probe.compare("C-33-相殺なしは無効と同じ", 0)}%
+  \jacellmidsetup{reset}%
+\endgroup
+\fi
+
+%======================================================================
+% C-34: tabularxは，指定しなくても行を置き直す対象である
+%
+% tabularxは中でtabular* を命令の形で呼ぶので，tabular* の環境フックは走らない．
+% tabularxそのものを既定の対象に入れてある．背の高い行で，和文が行の中央に配置されること．
+\directlua{texio.write_nl("[CHECK] ---- C-34-tabularx ----")}
+\begingroup
+  \setbox0\hbox{\begin{tabularx}{14\zw}{|c|X|}\hline
+    和文 & \rule{5mm}{14mm}\\\hline 和文 & 和文\\\hline\end{tabularx}}%
+  \directlua{probe.check(0)}%
+\endgroup
+
+%======================================================================
+% C-35: 入れ子の表のあとも，外側の表の行は，外側の表の設定で処理される
+%
+% 設定は表ごとに渡してある．内側の表の設定が残ると，外側の表の続きの行が
+% 内側の表の設定で処理される．
+\directlua{texio.write_nl("[CHECK] ---- C-35-入れ子と設定 ----")}
+\begingroup
+  \jacellmidsetup{rulesep=halfleading, rulecompensate=false}%
+  % 内側の表はアキの設定を消してある．そのあとの外側の行（大きい字）が，
+  % 入れ子のない表の同じ行と同じ寸法になること
+  \setbox2\vbox{\begin{tabular}{|l|}\hline 和文\\\hline 内\\\hline {\Large 大}\\\hline\end{tabular}}%
+  \setbox0\vbox{\begin{tabular}{|l|}\hline 和文\\\hline
+    {\jacellmidsetup{reset}\begin{tabular}{l}内\end{tabular}}\\\hline {\Large 大}\\\hline\end{tabular}}%
+  \directlua{probe.same_rowhd(0, 3, 2, 3, "C-35-内側の表のあとの行")}%
+  \directlua{probe.same_rowhd(0, 1, 2, 1, "C-35-内側の表の前の行")}%
+\endgroup
+% 無効にした内側の表の行は，外側の表が有効でも処理しない
+\begingroup
+  \setbox0\hbox{\begin{tabular}{|l|}\hline
+    {\jacellmiddisable\begin{tabular}{ll}内 & \rule{5pt}{40pt}\end{tabular}}\\\hline\end{tabular}}%
+  \directlua{probe.expect_all_yoffset(0, 0, "C-35-無効にした内側の表")}%
+\endgroup
+
+%======================================================================
+% C-36: 罫や箱を並べるグルー（leaders）は，字と一緒に動く
+%
+% \hrulefill と下線（lua-ulなど）は罫のleaders，\dotfill は箱のleadersである．
+% マクロの層が字を動かした量と，ノードの層が中身を動かした量の両方に付いてくること．
+% colortblの塗り（高さと深さが成り行きの罫のleaders）は動かないこと．
+\directlua{texio.write_nl("[CHECK] ---- C-36-leaders ----")}
+\begingroup
+  \renewcommand\arraystretch{2}%
+  \def\LdRow{和\hrulefill A & 和文\hrulefill & \makebox[5\zw][s]{和\hrulefill A}}%
+  \def\LdDots{\makebox[5\zw][s]{目\dotfill 3} & 和\dotfill A}%
+  % 通常の行（マクロの層だけが動かす）
+  \setbox0\hbox{\begin{tabular}{|l|p{6\zw}|l|}\hline \LdRow\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 3, 0, "C-36-通常の行")}%
+  % 背の高い行（ノードの層も動かす）．セルごとに動かすときと，行のベースラインを揃えるとき
+  \setbox0\hbox{\begin{tabular}{|l|p{6\zw}|l|l|}\hline \LdRow & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 3, 0, "C-36-背の高い行（cell）")}%
+  \begingroup
+    \jacellmidsetup{baseline=row}%
+    \setbox0\hbox{\begin{tabular}{|l|p{6\zw}|l|l|}\hline \LdRow & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+    \directlua{probe.expect_leaders(0, 3, 0, "C-36-背の高い行（row）")}%
+  \endgroup
+  % 箱のleaders
+  \setbox0\hbox{\begin{tabular}{|l|l|l|}\hline \LdDots & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 0, 2, "C-36-箱のleaders")}%
+  % 塗りのあるセル．塗りは動かない（動かすと，罫の数が合わなくなる）
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    \cellcolor{yellow}和\hrulefill A & \cellcolor{yellow}\rule{5pt}{40pt}\\\hline
+    \cellcolor{yellow}和\hrulefill A & 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 2, 0, "C-36-塗りのあるセル")}%
+  % 入れ子の表．内側の表の罫を，外側の表の行でもう一度動かさない
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline
+    \begin{tabular}{l}和\hrulefill A\end{tabular} & 和\hrulefill A\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 2, 0, "C-36-入れ子の表")}%
+  % 字を動かしていないセルでは，罫も動かさない
+  \setbox0\hbox{\begin{tabular}{|l|l|}\hline \jacellmidoff 和\hrulefill A & 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_leaders(0, 1, 0, "C-36-字を動かしていないセル")}%
+  % lua-ulの下線．読み込んであるときだけ組む（[CHECK]行は出さない）
+  \ifdefined\underLine
+    \setbox2\hbox{\underLine{和}}%
+    \setbox0\hbox{\begin{tabular}{|l|p{6\zw}|l|}\hline
+      \underLine{和文A} & \underLine{和文A} & 和文\\\hline
+      \underLine{和文A} & \underLine{和文A} & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+    \directlua{local h, d = probe.leader_rule(2)
+      probe.expect_leaders(0, 6, 0, "C-36-lua-ulの下線", h, d, true)}%
+  \fi
+\endgroup
+
+%======================================================================
+% C-37: 段落の行にある和文を，動かす量を決める基準に使う
+%
+% 和文が段落のセル（p列）の中にしかない行でも，中身を行の中央へ寄せる．
+% 寄せるのは，段落のいちばん上の行からいちばん下の行までの中央である．
+% 1行の段落でも2行の段落でも，40ptの罫の行では，動かす量は同じになる
+% （行が下へ伸びた量の半分と，段落の中央が下がった量が等しい）．
+\directlua{texio.write_nl("[CHECK] ---- C-37-段落の和文 ----")}
+\begingroup
+  \jacellmidsetup{baseline=row}%
+  \edef\ParUp{\number\dimexpr(40pt-\dp\strutbox)/2-(\ht\strutbox-\dp\strutbox)/2\relax}%
+  \setbox0\hbox{\begin{tabular}{|p{4\zw}|l|}\hline 和文 & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_parup(0, 1, \ParUp, "C-37-1行の段落")}%
+  \setbox0\hbox{\begin{tabular}{|p{4\zw}|l|}\hline 和文和文和文和文 & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_parup(0, 1, \ParUp, "C-37-2行の段落")}%
+  \jacellmidsetup{baseline=cell}%
+  \setbox0\hbox{\begin{tabular}{|p{4\zw}|l|}\hline 和文和文和文和文 & \rule{5pt}{40pt}\\\hline\end{tabular}}%
+  \directlua{probe.expect_parup(0, 1, \ParUp, "C-37-2行の段落（cell）")}%
+  % 行の高さを段落が決めているときは，動かさない
+  \setbox0\hbox{\begin{tabular}{|p{4\zw}|l|}\hline 和文和文和文和文 & 和文\\\hline\end{tabular}}%
+  \directlua{probe.expect_parup(0, 1, 0, "C-37-段落が行を決める")}%
 \endgroup
 
 \directlua{probe.finish()}

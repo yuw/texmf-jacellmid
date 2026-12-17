@@ -291,6 +291,31 @@
 \TRow{pbox-ink1}{\jacellmidsetup{inksep=1pt}}{gamma=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip, "t")}{和文 & \parbox[t]{4\zw}{和文和文和文和文}}
 \TRowP{par-1pt}{\jacellmidsetup{rulesep=1pt}}{sep="dim", alpha=tex.sp("1pt"), beta=tex.sp("1pt")}{theory.ja.N, theory.par(2, \number\baselineskip)}{和文 & 和文和文和文和文}
 
+% 段落の行の和文を基準にする行（和文が段落の中にしかない）と，
+% 段落より高いものがある行（段落のいちばん上の行からいちばん下の行までの中央を寄せる）
+\directlua{texio.write_nl("[THEORY] ---- 段落の和文が基準になる行 ----")}
+\def\TBoxS{\rule{2pt}{5pt}}
+\def\TBoxT{\rule[-3pt]{2pt}{63pt}}
+\def\TBoxD{\rule[-50pt]{2pt}{56pt}}
+\TRowP{pref-1-box}{}{}{theory.box("5pt","0pt"), theory.par(1, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文 & \TBoxT}
+\TRowP{pref-2-box}{}{}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-2-box-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-ja-2-box}{}{}{theory.ja.N, theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{和文 & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-ja-2-box-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{和文 & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-ja-3-deep}{}{}{theory.ja.N, theory.par(3, \number\baselineskip), theory.box("6pt","50pt")}{和文 & 和文和文和文和文和文和文 & \TBoxD}
+\TRowB{pref-b2-box}{}{}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip, "b"), theory.box("6pt","50pt")}{\TBoxS & 和文和文和文和文 & \TBoxD}
+\TRowB{pref-ja-b2-box}{}{}{theory.ja.N, theory.par(2, \number\baselineskip, "b"), theory.box("6pt","50pt")}{和文 & 和文和文和文和文 & \TBoxD}
+\TRowB{pref-ja-b2-box-cell}{\jacellmidsetup{baseline=cell}}{baseline="cell"}{theory.ja.N, theory.par(2, \number\baselineskip, "b"), theory.box("6pt","50pt")}{和文 & 和文和文和文和文 & \TBoxD}
+\TRow{pref-pbox-box}{}{}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip, "t"), theory.box("60pt","3pt")}{\TBoxS & \parbox[t]{4\zw}{和文和文和文和文} & \TBoxT}
+\TRowP{pref-pc-1}{\jacellmidsetup{percell}}{percell=true}{theory.box("5pt","0pt"), theory.par(1, \number\baselineskip)}{\TBoxS & 和文}
+\TRowP{pref-hl-1-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.box("5pt","0pt"), theory.par(1, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文 & \TBoxT}
+\TRowP{pref-hl-2-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-hl-2-box-cell}{\jacellmidsetup{rulesep=halfleading,baseline=cell}}{sep="halfleading", baseline="cell"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-hl-oh-2-box}{\jacellmidsetup{rulesep=halfleading,overhang=2pt}}{sep="halfleading", omega=tex.sp("2pt")}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip), theory.box("60pt","3pt")}{\TBoxS & 和文和文和文和文 & \TBoxT}
+\TRowP{pref-lg-2}{\jacellmidsetup{rulesep=linegap}}{sep="linegap"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip)}{\TBoxS & 和文和文和文和文}
+\TRowB{pref-hl-b2-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip, "b"), theory.box("6pt","50pt")}{\TBoxS & 和文和文和文和文 & \TBoxD}
+\TRow{pref-hl-pbox-box}{\jacellmidsetup{rulesep=halfleading}}{sep="halfleading"}{theory.box("5pt","0pt"), theory.par(2, \number\baselineskip, "t"), theory.box("60pt","3pt")}{\TBoxS & \parbox[t]{4\zw}{和文和文和文和文} & \TBoxT}
+
 %======================================================================
 % 命題「伸ばしたまとまりのアキ」：まとまりが収まらずに行を伸ばしたとき，
 % そのまとまりと行の上端，下端とのアキは，ちょうど最小距離になる

@@ -38,6 +38,7 @@ Each has a Japanese version (replace `-en` with `-ja` in the file name).
 | `jacellmid-theory-en.pdf` | Theory. Requirements, definitions, propositions and proofs, comparison of the model with the implementation |
 
 The samples and the numbers in the documents are measured from the actual tables each time the documents are typeset.
+The distribution on CTAN contains only the manual.
 
 ## Clearance between cells and horizontal rules
 
@@ -92,12 +93,12 @@ Every key can be used both in `\usepackage[...]{jacellmid}` and in `\jacellmidse
 | `tall=true`/`false` | `true` | Reposition tall rows at the center of the finished row | — |
 | `baseline=row`/`cell` | `row` | When repositioning, `row` moves all cells that contain characters by the same amount and keeps the baselines of the row aligned; `cell` moves the Japanese text of each cell toward the center of the row | — |
 | `percell` | off | When the font size differs from cell to cell, derive the center from that size. Combined with `baseline=cell`, each cell is centered separately | — |
-| `env={...}` | `{tabular,tabular*}` | The environments in which rows are repositioned. `array` in math, `longtable` and `tabularx` are added here or with `\jacellmidaddenv` | — |
+| `env={...}` | `{tabular,tabular*,tabularx}` | The environments in which rows are repositioned. `array` in math and `longtable` are added here or with `\jacellmidaddenv` | — |
 | `rulesep=`value | none | Clearance between the body of Japanese characters and the horizontal rules (above and below). Determines the height of the row. The value is a dimension, a relative value such as `+2pt`, `halfleading` (half the line gap) or `linegap` (the line gap) | yes (*) |
 | `abovesep=`dimension | none | Specify only the clearance above | yes |
 | `belowsep=`dimension | none | Specify only the clearance below | yes |
 | `overhang=`dimension | `0pt` | The amount by which contents may extend beyond the body of Japanese characters. Rows whose contents stay within it are not extended | — |
-| `inksep=`dimension | same as `rulesep` | Minimum distance between contents that exceed the allowed overhang and the horizontal rules | — |
+| `inksep=`dimension | `rulesep` − `overhang` | Minimum distance between contents that exceed the allowed overhang and the horizontal rules | — |
 | `rulecompensate=true`/`false` | automatic | Compensate for the thickness of `\hline`, so that the line pitch across a rule is the same as without the rule. Enabled when a clearance is specified | yes |
 | `reset` | — | Return the clearance and the rule compensation to no setting (other keys are not changed) | yes |
 
@@ -121,10 +122,9 @@ See the section "Differences between engines" of the manual.
 
 ## Limitations
 
-- The compensation for the rule thickness does not apply to the horizontal rules of `longtable` or to the rules of `booktabs` (the vertical centering and the clearance from horizontal rules do apply).
+- The compensation for the rule thickness does not apply to the rules of `booktabs` (the vertical centering and the clearance from horizontal rules do apply).
 - `tabularray` is not supported.
 - With (u)pTeX there is no repositioning of tall rows, no `percell`, and no switching per column or per cell.
-- Underlines made by `lua-ul` do not move together with the characters.
 
 For details, see the section "Limitations" of the manual.
 
@@ -161,7 +161,8 @@ texmf-jacellmid/                  <- this is the TEXMF root
 ```
 
 `doc/test/`, `lean/`, `ctan/` and `tools/` are outside the TDS layout.
-The archive for CTAN (`tools/ctan/mkctan.sh`) contains `tex/`, the documentation and the README files in `ctan/`.
+The archive for CTAN (`tools/ctan/mkctan.sh`) contains `tex/`, the manual and the files needed to typeset it, the README files in `ctan/` and `LICENSE`.
+It does not contain the technical notes, the typography notes or the theory notes.
 
 ## Tests
 

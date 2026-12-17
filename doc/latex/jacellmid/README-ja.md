@@ -38,6 +38,7 @@ jacellmidは，表ごとに支柱（`\@arstrutbox`）から動かす量を求め
 | `jacellmid-theory-ja.pdf` | 理論編．要請，定義，命題と証明，モデルと実装の照らし合わせ |
 
 説明書の見本と数値は，組むたびに実際の表から計測して出している．
+CTANの配布物に入っているのは，マニュアルだけである．
 
 ## セルと横罫線とのアキ
 
@@ -93,12 +94,12 @@ jacellmidは，表ごとに支柱（`\@arstrutbox`）から動かす量を求め
 | `tall=true`／`false` | `true` | 背の高い行を，組み上がった行の中央に置き直す | ― |
 | `baseline=row`／`cell` | `row` | 置き直すとき，`row`は字を含むセルを同じ量だけ動かして行のベースラインを揃える．`cell`はセルごとに和文を行の中央へ寄せる | ― |
 | `percell` | 切 | セルごとに字の大きさが違うときに，その大きさで中央を求める．`baseline=cell`と組み合わせると，セルごとに中央に配置される | ― |
-| `env={...}` | `{tabular,tabular*}` | 行を置き直す処理を働かせる環境．数式の中の`array`，`longtable`，`tabularx`は，ここか`\jacellmidaddenv`で加える | ― |
+| `env={...}` | `{tabular,tabular*,tabularx}` | 行を置き直す処理を働かせる環境．数式の中の`array`と`longtable`は，ここか`\jacellmidaddenv`で加える | ― |
 | `rulesep=`値 | なし | 和文のボディーと横罫線とのアキ（上下とも）．行の高さを決める．値は寸法，`+2pt`のような増減，`halfleading`（行間の半分），`linegap`（行間） | ○※ |
 | `abovesep=`寸法 | なし | 上のアキだけを指定する | ○ |
 | `belowsep=`寸法 | なし | 下のアキだけを指定する | ○ |
 | `overhang=`寸法 | `0pt` | 中身が和文のボディーからはみ出してよい量．この範囲に収まる行は伸ばさない | ― |
-| `inksep=`寸法 | `rulesep`と同じ | はみ出してよい量を超えた中身と，横罫線との最小距離 | ― |
+| `inksep=`寸法 | `rulesep`−`overhang` | はみ出してよい量を超えた中身と，横罫線との最小距離 | ― |
 | `rulecompensate=true`／`false` | 自動 | `\hline`の太さを相殺し，罫線を挟んだ行送りを罫線のないときと同じにする．アキを指定すると有効になる | ○ |
 | `reset` | ― | アキと罫線の相殺を，設定なしに戻す（ほかのキーは変えない） | ○ |
 
@@ -122,10 +123,9 @@ pdfTeXとXeTeXでは読み込むとエラーになる．
 
 ## 制限
 
-- `longtable`の横罫線と，`booktabs`の罫線には，罫線の太さの相殺は効かない（天地中央と横罫線とのアキは効く）．
+- `booktabs`の罫線には，罫線の太さの相殺は効かない（天地中央と横罫線とのアキは効く）．
 - `tabularray`は対象でない．
 - (u)pTeXには，背の高い行の置き直し，`percell`，列やセルごとの切り換えがない．
-- `lua-ul`の下線は，字と一緒には動かない．
 
 詳しくはマニュアルの「制限事項」の節を参照．
 
@@ -162,7 +162,8 @@ texmf-jacellmid/                  ← ここがTEXMF
 ```
 
 `doc/test/`，`lean/`，`ctan/`，`tools/`は，TDSの並びからは外れる．
-CTANのアーカイブ（`tools/ctan/mkctan.sh`で作る）には，`tex/`，説明書，`ctan/`のREADMEが入る．
+CTANのアーカイブ（`tools/ctan/mkctan.sh`で作る）には，`tex/`，マニュアルとそれを組むための部品，`ctan/`のREADME，`LICENSE`が入る．
+技術編，タイポグラフィ編，理論編は入らない．
 
 ## テスト
 

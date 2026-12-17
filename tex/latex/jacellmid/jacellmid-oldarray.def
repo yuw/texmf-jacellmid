@@ -43,7 +43,7 @@
 %%   LuaTeX-jaもこの2つをpatchしている（\ltjfakeboxbdd を挿す）ので，
 %%   こちらの前置は\AtBeginDocument で，向こうが済んだあとに行う．
 %% ------------------------------------------------------------------
-\ProvidesFile{jacellmid-oldarray.def}[2026/12/15 v20261215.0 jacellmid shim for array < 2026-06-01]
+\ProvidesFile{jacellmid-oldarray.def}[2026/12/17 v20261217.0 jacellmid shim for array < 2026-06-01]
 
 %% 溜め込み先．cellinit側は\xdef を通るので\protected な包みを噛ませる．
 \newcommand*\jacellmid@shim@tblinit@code{}
